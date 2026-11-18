@@ -219,6 +219,18 @@ class SaleOrder(models.Model):
     x_web_customer_phone = fields.Char(
         string="Teléfono del comprador", copy=False, readonly=True,
     )
+    x_meta_capi_status = fields.Selection(
+        [("not_queued", "Sin cola"), ("pending", "Pendiente"),
+         ("sending", "Enviando"), ("sent", "Enviado"), ("failed", "Fallido")],
+        default="not_queued", copy=False, readonly=True, index=True,
+    )
+    x_meta_capi_attempts = fields.Integer(default=0, copy=False, readonly=True)
+    x_meta_capi_claimed_at = fields.Datetime(copy=False, readonly=True)
+    x_meta_capi_confirmed_at = fields.Datetime(copy=False, readonly=True)
+    x_meta_fbp = fields.Char(copy=False, readonly=True)
+    x_meta_fbc = fields.Char(copy=False, readonly=True)
+    x_meta_client_ip = fields.Char(copy=False, readonly=True)
+    x_meta_client_user_agent = fields.Char(copy=False, readonly=True)
     x_shop_auth_id = fields.Many2one(
         "shop.customer.auth", string="Cuenta web", copy=False, index=True,
         ondelete="set null", readonly=True,
@@ -253,6 +265,122 @@ class SaleOrder(models.Model):
         string="Estado de cobro", compute="_compute_web_payment_totals",
         store=True,
     )
+
+    def action_confirm(self):
+        result = super().action_confirm()
+        cash_web_orders = self.filtered(
+            lambda order: order.state == "sale"
+            and order.web_payment_preference == "cash"
+            and order.x_meta_capi_status == "pending"
+            and not order.x_meta_capi_confirmed_at
+        )
+        if cash_web_orders:
+            cash_web_orders.write({"x_meta_capi_confirmed_at": fields.Datetime.now()})
+        return result
+
+    @api.model
+    def shop_claim_meta_purchase_events(self, limit=25):
+        """Claim persisted, eligible checkout orders for the API outbox worker."""
+        now = fields.Datetime.now()
+        stale_before = fields.Datetime.subtract(now, minutes=3)
+        self.env.cr.execute(
+            """UPDATE sale_order
+               SET x_meta_capi_status = 'failed', x_meta_capi_claimed_at = NULL,
+                   x_meta_fbp = NULL, x_meta_fbc = NULL, x_meta_client_ip = NULL,
+                   x_meta_client_user_agent = NULL
+               WHERE x_meta_capi_status = 'sending'
+                 AND x_meta_capi_attempts >= 3
+                 AND x_meta_capi_claimed_at < %s""",
+            [stale_before],
+        )
+        self.env.cr.execute(
+            """SELECT id FROM sale_order
+               WHERE x_meta_capi_attempts < 3
+                 AND (x_meta_capi_status = 'pending'
+                      OR (x_meta_capi_status = 'sending' AND x_meta_capi_claimed_at < %s))
+                 AND state = 'sale'
+                 AND (web_payment_preference = 'cash' OR web_payment_state = 'paid')
+               ORDER BY id
+               LIMIT %s
+               FOR UPDATE SKIP LOCKED""",
+            [stale_before, min(max(int(limit), 1), 100)],
+        )
+        orders = self.browse([row[0] for row in self.env.cr.fetchall()])
+        for order in orders:
+            order.write({
+                "x_meta_capi_status": "sending",
+                "x_meta_capi_claimed_at": now,
+                "x_meta_capi_attempts": order.x_meta_capi_attempts + 1,
+            })
+        result = []
+        for order in orders:
+            product_lines = order.order_line.filtered(
+                lambda line: not line.is_delivery and not line.display_type
+            )
+            # Cash is valid at the confirmed sale order; card requires settled balance.
+            if order.web_payment_preference == "card":
+                confirmed_payments = order.web_payment_ids.filtered(
+                    lambda payment: payment.state == "confirmed"
+                )
+                approval_dates = [
+                    payment.mp_date_approved or payment.create_date
+                    for payment in confirmed_payments
+                    if payment.mp_date_approved or payment.create_date
+                ]
+                confirmed_at = max(approval_dates) if approval_dates else False
+            else:
+                confirmed_at = order.x_meta_capi_confirmed_at or order.date_order
+            if not confirmed_at:
+                order.write({"x_meta_capi_status": "pending", "x_meta_capi_claimed_at": False})
+                continue
+            contents = []
+            for line in product_lines:
+                quantity = line.product_uom_qty
+                if quantity <= 0:
+                    continue
+                contents.append({
+                    "id": str(line.product_template_id.id),
+                    "quantity": quantity,
+                    "item_price": line.price_subtotal / quantity,
+                })
+            result.append({
+                "order_id": order.id,
+                "order_name": order.name,
+                "event_time": fields.Datetime.to_string(confirmed_at),
+                "currency": order.currency_id.name,
+                "value": order.amount_total,
+                "contents": contents,
+                "content_ids": [item["id"] for item in contents],
+                "num_items": sum(item["quantity"] for item in contents),
+                "email": order.x_web_customer_email or order.partner_id.email or False,
+                "phone": order.x_web_customer_phone or order.partner_id.phone or False,
+                "external_id": str(order.x_shop_auth_id.id or order.partner_id.id),
+                "client_ip_address": order.x_meta_client_ip or False,
+                "client_user_agent": order.x_meta_client_user_agent or False,
+                "fbp": order.x_meta_fbp or False,
+                "fbc": order.x_meta_fbc or False,
+            })
+        return result
+
+    @api.model
+    def shop_finish_meta_purchase_event(self, order_id, success):
+        order = self.browse(int(order_id)).exists()
+        if not order:
+            return False
+        order.ensure_one()
+        if order.x_meta_capi_status == "sent":
+            return True
+        order.write({
+            "x_meta_capi_status": "sent" if success else ("failed" if order.x_meta_capi_attempts >= 3 else "pending"),
+            "x_meta_capi_claimed_at": False,
+            **({
+                "x_meta_fbp": False,
+                "x_meta_fbc": False,
+                "x_meta_client_ip": False,
+                "x_meta_client_user_agent": False,
+            } if success or order.x_meta_capi_attempts >= 3 else {}),
+        })
+        return bool(success)
 
     @api.model
     def shop_claim_guest_orders(self, auth_id):
