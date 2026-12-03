@@ -9,6 +9,7 @@ class SaleStoreShippingBox(models.Model):
 
     name = fields.Char(string="Nombre", required=True)
     active = fields.Boolean(default=True)
+    is_default = fields.Boolean(string="Caja predeterminada", default=False)
     sequence = fields.Integer(default=10)
     inner_length_cm = fields.Integer(string="Largo interno (cm)", required=True)
     inner_width_cm = fields.Integer(string="Ancho interno (cm)", required=True)
@@ -22,6 +23,57 @@ class SaleStoreShippingBox(models.Model):
     )
     max_weight_g = fields.Integer(string="Peso máximo bruto (g)", required=True)
     volume = fields.Integer(compute="_compute_volume", store=True)
+
+    def init(self):
+        # Existing databases may already have boxes when this field is added.
+        self.env.cr.execute(
+            """UPDATE sale_store_shipping_box
+               SET is_default = TRUE
+               WHERE id = (
+                   SELECT id FROM sale_store_shipping_box
+                   WHERE active IS TRUE
+                   ORDER BY sequence, volume, id LIMIT 1
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM sale_store_shipping_box WHERE is_default IS TRUE
+               )"""
+        )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        boxes = self.env["sale.store.shipping.box"].sudo()
+        has_default = bool(boxes.search_count([("is_default", "=", True)]))
+        default_requested = False
+        for vals in vals_list:
+            if vals.get("is_default"):
+                if default_requested:
+                    vals["is_default"] = False
+                else:
+                    boxes.search([("is_default", "=", True)]).write({"is_default": False})
+                    default_requested = True
+                    has_default = True
+            elif not has_default and vals.get("active", True):
+                vals["is_default"] = True
+                has_default = True
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if vals.get("is_default"):
+            self.env["sale.store.shipping.box"].sudo().search(
+                [("is_default", "=", True), ("id", "not in", self.ids)]
+            ).write({"is_default": False})
+        if vals.get("active") is False and self.filtered("is_default"):
+            vals = {**vals, "is_default": False}
+        result = super().write(vals)
+        if vals.get("active") is False and self.ids:
+            next_box = self.env["sale.store.shipping.box"].sudo().search(
+                [("active", "=", True), ("is_default", "=", False)],
+                order="sequence, volume, id",
+                limit=1,
+            )
+            if next_box:
+                next_box.write({"is_default": True})
+        return result
 
     @api.depends("inner_length_cm", "inner_width_cm", "inner_height_cm")
     def _compute_volume(self):

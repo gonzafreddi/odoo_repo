@@ -98,3 +98,24 @@ como costo real informativo del pedido.
 Nest guarda las cotizaciones temporales en PostgreSQL, en la base indicada por
 `SHIPPING_DATABASE_URL`. Crea la tabla y el índice al guardar o recuperar la
 primera cotización; no requiere ejecutar una migración manual.
+
+### Rótulos PAQ.AR
+
+Nest puede descargar los rótulos oficiales después de que el envío figure como
+importado y tenga números de seguimiento. Configurá en el entorno de Nest
+`PAQ_AR_API_URL`, `PAQ_AR_API_KEY` y `PAQ_AR_AGREEMENT`; el seller ID es opcional
+(`PAQ_AR_SELLER_ID`). Correo Argentino debe habilitar la API PAQ.AR 2.0 para la
+cuenta. La URL QA documentada es
+`https://apitest.correoargentino.com.ar/pagar`; el host productivo debe
+confirmarse con Correo para la cuenta habilitada.
+
+Generá un secreto aleatorio de al menos 32 caracteres y configurá el mismo valor
+como `CORREO_LABEL_API_SECRET` en Nest y **Secreto compartido con Nest** en
+**Ajustes → Ventas → Correo Argentino MiCorreo**. En ese mismo ajuste, completá
+**URL interna de etiquetas Nest** con la URL base HTTPS accesible desde el servidor
+Odoo. El secreto se guarda sin volver a mostrarse. La acción **Descargar
+rótulos** queda disponible para el grupo de integración únicamente en pedidos
+importados con tracking; guarda los PDF en el pedido y los abre como adjuntos.
+
+Si la cuenta aún no tiene habilitada la API de etiquetas, el equipo puede
+descargar el rótulo desde el portal MiCorreo y adjuntarlo manualmente al pedido.

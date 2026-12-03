@@ -19,6 +19,7 @@
             <xpath expr="//header" position="inside">
                 <button name="action_print_shipping_remito" string="Imprimir remito" type="object" class="btn-secondary" invisible="x_is_store_pickup"/>
                 <button name="action_request_correo_shipment" string="Solicitar envío a Correo" type="object" class="btn-primary" groups="sale_store_pickup.group_correo_integration" invisible="not x_is_correo_argentino or x_is_store_pickup or x_correo_shipment_status in ('requested', 'importing', 'imported', 'unknown')"/>
+                <button name="action_download_correo_labels" string="Descargar rótulos" type="object" class="btn-secondary" groups="sale_store_pickup.group_correo_integration" invisible="not x_is_correo_argentino or x_is_store_pickup or x_correo_shipment_status != 'imported' or not x_correo_tracking_number"/>
             </xpath>
             <xpath expr="//page[@name='order_lines']" position="after">
                 <page

@@ -1,7 +1,14 @@
 import base64
+import os
+
+import requests
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
+
+
+LABEL_API_URL_PARAM = "sale_store_pickup.correo_argentino.label_api_url"
+LABEL_API_SECRET_PARAM = "sale_store_pickup.correo_argentino.label_api_secret"
 
 
 class SaleOrder(models.Model):
@@ -148,6 +155,106 @@ class SaleOrder(models.Model):
             "x_correo_shipment_error": False,
         })
         return True
+
+    def action_download_correo_labels(self):
+        self.ensure_one()
+        if not self.env.user.has_group(
+            "sale_store_pickup.group_correo_integration"
+        ):
+            raise AccessError("No tenés permiso para descargar rótulos postales.")
+        if not self.x_is_correo_argentino or self.x_is_store_pickup:
+            raise ValidationError(
+                "Esta orden no corresponde a un envío de Correo Argentino."
+            )
+        if self.x_correo_shipment_status != "imported":
+            raise ValidationError(
+                "Importá el envío en Correo Argentino antes de descargar el rótulo."
+            )
+        if not self.x_correo_tracking_number:
+            raise ValidationError(
+                "La orden todavía no tiene números de seguimiento postal."
+            )
+
+        params = self.env["ir.config_parameter"].sudo()
+        base_url = (params.get_param(LABEL_API_URL_PARAM) or "").strip().rstrip("/")
+        shared_secret = params.get_param(LABEL_API_SECRET_PARAM) or ""
+        if not base_url or len(shared_secret) < 32:
+            raise UserError(
+                "Configurá la URL de etiquetas Nest y el secreto compartido en Ajustes de Ventas."
+            )
+
+        try:
+            response = requests.post(
+                f"{base_url}/shipping/orders/{self.id}/labels",
+                headers={"x-correo-label-secret": shared_secret},
+                timeout=30,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError):
+            raise UserError(
+                "No se pudieron obtener los rótulos. Verificá la conexión y la configuración de PAQ.AR."
+            ) from None
+
+        labels = payload.get("labels") if isinstance(payload, dict) else None
+        if not isinstance(labels, list) or not labels:
+            raise UserError("Nest no devolvió rótulos para esta orden.")
+
+        prepared_labels = []
+        for label in labels:
+            if not isinstance(label, dict):
+                raise UserError("Nest devolvió un rótulo inválido.")
+            file_base64 = label.get("fileBase64") or ""
+            file_name = os.path.basename(label.get("fileName") or "")
+            try:
+                pdf_content = base64.b64decode(file_base64, validate=True)
+            except (ValueError, TypeError):
+                raise UserError("Nest devolvió un archivo de rótulo inválido.") from None
+            if not file_name or not pdf_content.startswith(b"%PDF-"):
+                raise UserError("Nest devolvió un archivo de rótulo inválido.")
+            prepared_labels.append((file_name, file_base64))
+
+        attachment_model = self.env["ir.attachment"].sudo()
+        attachment_ids = []
+        new_attachments = []
+        for file_name, file_base64 in prepared_labels:
+            existing = attachment_model.search(
+                [
+                    ("res_model", "=", self._name),
+                    ("res_id", "=", self.id),
+                    ("name", "=", file_name),
+                ],
+                limit=1,
+            )
+            if existing:
+                attachment_ids.extend(existing.ids)
+                continue
+            attachment = attachment_model.create(
+                {
+                    "name": file_name,
+                    "type": "binary",
+                    "datas": file_base64,
+                    "mimetype": "application/pdf",
+                    "res_model": self._name,
+                    "res_id": self.id,
+                }
+            )
+            attachment_ids.append(attachment.id)
+            new_attachments.append(attachment.id)
+
+        if new_attachments:
+            self.sudo().message_post(
+                body="Rótulos oficiales de Correo Argentino descargados.",
+                attachment_ids=new_attachments,
+            )
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Rótulos Correo Argentino",
+            "res_model": "ir.attachment",
+            "view_mode": "list,form",
+            "domain": [("id", "in", attachment_ids)],
+            "target": "current",
+        }
 
     @api.constrains("x_is_store_pickup", "x_logistics_status")
     def _check_logistics_status_matches_delivery_method(self):

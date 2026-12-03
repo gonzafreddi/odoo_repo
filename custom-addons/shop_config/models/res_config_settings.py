@@ -16,6 +16,18 @@ class ResConfigSettings(models.TransientModel):
         default=True,
         help="Si está desactivado, la tienda online no muestra mensajes de envío gratis.",
     )
+    x_shipping_quote_cart_enabled = fields.Boolean(
+        string="Cotizador de envío en carrito",
+        config_parameter="shop_config.shipping_quote_cart_enabled",
+        default=True,
+        help="Muestra el cotizador de Correo Argentino en el carrito.",
+    )
+    x_shipping_quote_checkout_enabled = fields.Boolean(
+        string="Cotizador de envío en checkout",
+        config_parameter="shop_config.shipping_quote_checkout_enabled",
+        default=True,
+        help="Permite cotizar en checkout. Si se desactiva, se conserva una cotización válida hecha en el carrito.",
+    )
     x_free_shipping_threshold = fields.Float(
         string="Umbral de envío gratis",
         config_parameter="shop_config.free_shipping_threshold",

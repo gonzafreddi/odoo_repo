@@ -4,6 +4,7 @@ from odoo.exceptions import AccessError, ValidationError
 
 PARAM_PREFIX = "sale_store_pickup.correo_argentino."
 PASSWORD_PARAM = PARAM_PREFIX + "password"
+LABEL_API_SECRET_PARAM = PARAM_PREFIX + "label_api_secret"
 
 
 class ResConfigSettings(models.TransientModel):
@@ -36,6 +37,22 @@ class ResConfigSettings(models.TransientModel):
     correo_argentino_sender_apartment = fields.Char(string="Departamento del remitente", config_parameter=PARAM_PREFIX + "sender_apartment")
     correo_argentino_sender_city = fields.Char(string="Localidad del remitente", config_parameter=PARAM_PREFIX + "sender_city")
     correo_argentino_sender_province_code = fields.Char(string="Código de provincia del remitente", config_parameter=PARAM_PREFIX + "sender_province_code", help="Código de provincia de MiCorreo, por ejemplo B para Buenos Aires o C para CABA.")
+    correo_label_api_url = fields.Char(
+        string="URL interna de etiquetas Nest",
+        config_parameter=PARAM_PREFIX + "label_api_url",
+        help="URL base de Nest, por ejemplo https://api.interna.example.com.",
+    )
+    correo_label_api_secret_input = fields.Char(
+        string="Secreto compartido con Nest",
+        help="Dejá vacío para conservar el secreto guardado.",
+    )
+    correo_label_api_secret_configured = fields.Boolean(
+        string="Secreto de etiquetas guardado",
+        readonly=True,
+    )
+    correo_label_api_clear_secret = fields.Boolean(
+        string="Eliminar secreto de etiquetas guardado",
+    )
     correo_argentino_password_input = fields.Char(
         string="Contraseña MiCorreo",
         help="Dejá este campo vacío para conservar la contraseña guardada.",
@@ -54,12 +71,16 @@ class ResConfigSettings(models.TransientModel):
         values["correo_argentino_password_configured"] = bool(
             self.env["ir.config_parameter"].sudo().get_param(PASSWORD_PARAM)
         )
+        values["correo_label_api_secret_configured"] = bool(
+            self.env["ir.config_parameter"].sudo().get_param(LABEL_API_SECRET_PARAM)
+        )
         return values
 
     def set_values(self):
         self.ensure_one()
         params = self.env["ir.config_parameter"].sudo()
         saved_password = params.get_param(PASSWORD_PARAM) or ""
+        saved_label_secret = params.get_param(LABEL_API_SECRET_PARAM) or ""
         new_password = self.correo_argentino_password_input or ""
         if self.correo_argentino_clear_password:
             password_after_save = ""
@@ -82,11 +103,28 @@ class ResConfigSettings(models.TransientModel):
                 )
             )
 
+        label_api_url = (self.correo_label_api_url or "").strip()
+        label_secret = self.correo_label_api_secret_input or ""
+        secret_after_save = (
+            "" if self.correo_label_api_clear_secret else
+            label_secret if label_secret.strip() else saved_label_secret
+        )
+        if label_api_url and not label_api_url.startswith("https://"):
+            raise ValidationError(_("La URL del servicio de etiquetas debe usar HTTPS."))
+        if label_api_url and len(secret_after_save) < 32:
+            raise ValidationError(_("Configurá un secreto compartido de al menos 32 caracteres para descargar rótulos."))
+        if self.correo_label_api_clear_secret and label_api_url:
+            raise ValidationError(_("No podés eliminar el secreto mientras la descarga de rótulos esté configurada."))
+
         super().set_values()
         if self.correo_argentino_clear_password:
             params.set_param(PASSWORD_PARAM, "")
         elif new_password.strip():
             params.set_param(PASSWORD_PARAM, new_password)
+        if self.correo_label_api_clear_secret:
+            params.set_param(LABEL_API_SECRET_PARAM, "")
+        elif label_secret.strip():
+            params.set_param(LABEL_API_SECRET_PARAM, label_secret)
 
     @api.model
     def get_correo_runtime_config(self):
@@ -115,7 +153,7 @@ class ResConfigSettings(models.TransientModel):
             "sender": {
                 "name": params.get_param(PARAM_PREFIX + "sender_name") or self.env.company.name or "",
                 "phone": params.get_param(PARAM_PREFIX + "sender_phone") or company_partner.phone or "",
-                "cellPhone": params.get_param(PARAM_PREFIX + "sender_cell_phone") or company_partner.mobile or "",
+                "cellPhone": params.get_param(PARAM_PREFIX + "sender_cell_phone") or company_partner.phone or "",
                 "email": params.get_param(PARAM_PREFIX + "sender_email") or company_partner.email or "",
                 "originAddress": {
                     "streetName": params.get_param(PARAM_PREFIX + "sender_street") or company_partner.street or "",

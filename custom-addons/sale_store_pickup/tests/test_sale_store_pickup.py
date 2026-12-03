@@ -1,4 +1,7 @@
-from odoo.exceptions import ValidationError
+import base64
+from unittest.mock import Mock, patch
+
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -13,6 +16,11 @@ class TestSaleStorePickup(TransactionCase):
             cls.env,
             login="store_pickup_sales_user",
             groups="sales_team.group_sale_salesman",
+        )
+        cls.correo_user = new_test_user(
+            cls.env,
+            login="store_pickup_correo_user",
+            groups="sales_team.group_sale_salesman,sale_store_pickup.group_correo_integration",
         )
 
     def test_field_contract_and_default(self):
@@ -117,3 +125,92 @@ class TestSaleStorePickup(TransactionCase):
         self.assertEqual(order.x_logistics_status, "ready_pickup")
         with self.assertRaises(ValidationError):
             order.x_logistics_status = "shipped"
+
+    def test_correo_label_action_requires_integration_group(self):
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "x_is_correo_argentino": True,
+            "x_correo_shipment_status": "imported",
+            "x_correo_tracking_number": "TN-123",
+        })
+
+        with self.assertRaises(AccessError):
+            order.with_user(self.sales_user).action_download_correo_labels()
+
+    def test_correo_label_action_stores_pdf_attachment(self):
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_param(
+            "sale_store_pickup.correo_argentino.label_api_url",
+            "https://nest.example.test",
+        )
+        params.set_param(
+            "sale_store_pickup.correo_argentino.label_api_secret",
+            "shared-secret-" + "x" * 32,
+        )
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "x_is_correo_argentino": True,
+            "x_correo_shipment_status": "imported",
+            "x_correo_tracking_number": "TN-123",
+        })
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "labels": [{
+                "trackingNumber": "TN-123",
+                "fileName": "TN-123.pdf",
+                "fileBase64": base64.b64encode(b"%PDF-1.7 test").decode(),
+            }]
+        }
+
+        with patch("requests.post", return_value=response) as post:
+            action = order.with_user(self.correo_user).action_download_correo_labels()
+
+        post.assert_called_once_with(
+            f"https://nest.example.test/shipping/orders/{order.id}/labels",
+            headers={"x-correo-label-secret": "shared-secret-" + "x" * 32},
+            timeout=30,
+        )
+        attachment = self.env["ir.attachment"].search([
+            ("res_model", "=", "sale.order"),
+            ("res_id", "=", order.id),
+            ("name", "=", "TN-123.pdf"),
+        ])
+        self.assertEqual(len(attachment), 1)
+        self.assertEqual(attachment.mimetype, "application/pdf")
+        self.assertEqual(action["domain"], [("id", "in", attachment.ids)])
+
+    def test_correo_label_action_rejects_invalid_pdf(self):
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_param("sale_store_pickup.correo_argentino.label_api_url", "https://nest.example.test")
+        params.set_param("sale_store_pickup.correo_argentino.label_api_secret", "s" * 32)
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "x_is_correo_argentino": True,
+            "x_correo_shipment_status": "imported",
+            "x_correo_tracking_number": "TN-123",
+        })
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "labels": [{"fileName": "bad.pdf", "fileBase64": base64.b64encode(b"not pdf").decode()}]
+        }
+
+        with patch("requests.post", return_value=response):
+            with self.assertRaises(UserError):
+                order.with_user(self.correo_user).action_download_correo_labels()
+
+        self.assertFalse(self.env["ir.attachment"].search([
+            ("res_model", "=", "sale.order"),
+            ("res_id", "=", order.id),
+            ("name", "=", "bad.pdf"),
+        ]))
+
+    def test_label_settings_require_a_long_shared_secret(self):
+        settings = self.env["res.config.settings"].create({
+            "correo_label_api_url": "https://nest.example.test",
+            "correo_label_api_secret_input": "short",
+        })
+
+        with self.assertRaises(ValidationError):
+            settings.set_values()

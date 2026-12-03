@@ -46,6 +46,20 @@
                         <div class="row mt8"><label for="correo_argentino_sender_apartment" class="col-lg-4 o_light_label"/><field name="correo_argentino_sender_apartment"/></div>
                         <div class="row mt8"><label for="correo_argentino_sender_city" class="col-lg-4 o_light_label"/><field name="correo_argentino_sender_city"/></div>
                         <div class="row mt8"><label for="correo_argentino_sender_province_code" class="col-lg-4 o_light_label"/><field name="correo_argentino_sender_province_code"/></div>
+                        <separator string="Impresión de rótulos PAQ.AR"/>
+                        <field name="correo_label_api_secret_configured" invisible="1"/>
+                        <div class="row mt8"><label for="correo_label_api_url" class="col-lg-4 o_light_label"/><field name="correo_label_api_url" placeholder="https://api.interna.example.com"/></div>
+                        <div class="row mt8">
+                            <label for="correo_label_api_secret_input" class="col-lg-4 o_light_label"/>
+                            <field name="correo_label_api_secret_input" password="True" placeholder="Dejá vacío para conservarlo"/>
+                        </div>
+                        <div class="row mt4" invisible="not correo_label_api_secret_configured">
+                            <span class="text-muted">Hay un secreto compartido guardado. El valor no se muestra.</span>
+                        </div>
+                        <div class="row mt4" invisible="not correo_label_api_secret_configured">
+                            <label for="correo_label_api_clear_secret" class="col-lg-4 o_light_label"/>
+                            <field name="correo_label_api_clear_secret"/>
+                        </div>
                     </div>
                 </setting>
             </xpath>
