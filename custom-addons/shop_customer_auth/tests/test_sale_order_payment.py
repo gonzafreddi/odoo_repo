@@ -20,9 +20,10 @@ class TestSaleOrderPayment(TransactionCase):
             "reference_required": True,
         })
 
-    def _order(self):
+    def _order(self, **extra_values):
         order = self.env["sale.order"].create({
             "partner_id": self.partner.id,
+            **extra_values,
             "order_line": [Command.create({
                 "product_id": self.product.id, "product_uom_qty": 1,
                 "price_unit": 100.0, "tax_ids": [Command.set([])],
@@ -99,6 +100,53 @@ class TestSaleOrderPayment(TransactionCase):
         self.assertEqual(str(payment.mp_date_approved), "2026-09-24 20:02:11")
         self.assertEqual(payment.mp_fee_amount, 7.5)
         self.assertEqual(payment.mp_net_amount, 92.5)
+
+    def test_meta_purchase_outbox_claims_confirmed_cash_order_from_persisted_lines(self):
+        order = self._order(
+            web_payment_preference="cash",
+            x_meta_capi_status="pending",
+            x_web_customer_email="Buyer@example.com",
+            x_web_customer_phone="+54 247 4551234",
+        )
+        records = self.env["sale.order"].shop_claim_meta_purchase_events(25)
+        event = next(item for item in records if item["order_id"] == order.id)
+        self.assertEqual(event["order_name"], order.name)
+        self.assertEqual(event["currency"], order.currency_id.name)
+        self.assertEqual(event["value"], order.amount_total)
+        self.assertEqual(
+            event["event_time"],
+            order.x_meta_capi_confirmed_at.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        self.assertEqual(event["contents"][0]["id"], str(self.product.product_tmpl_id.id))
+        self.assertEqual(event["contents"][0]["quantity"], 1)
+        self.assertEqual(event["email"], "Buyer@example.com")
+        self.assertEqual(order.x_meta_capi_status, "sending")
+        self.env["sale.order"].shop_finish_meta_purchase_event(order.id, True)
+        self.assertEqual(order.x_meta_capi_status, "sent")
+        self.assertNotIn(
+            order.id,
+            [item["order_id"] for item in self.env["sale.order"].shop_claim_meta_purchase_events(25)],
+        )
+
+    def test_meta_purchase_outbox_retries_three_times_then_marks_failed(self):
+        order = self._order(
+            web_payment_preference="cash", x_meta_capi_status="pending"
+        )
+        model = self.env["sale.order"]
+        for attempt in range(3):
+            claimed = model.shop_claim_meta_purchase_events(25)
+            self.assertIn(order.id, [item["order_id"] for item in claimed])
+            model.shop_finish_meta_purchase_event(order.id, False)
+        self.assertEqual(order.x_meta_capi_status, "failed")
+        self.assertEqual(order.x_meta_capi_attempts, 3)
+
+    def test_meta_purchase_outbox_skips_unpaid_card_orders(self):
+        order = self._order(
+            web_payment_preference="card", x_meta_capi_status="pending"
+        )
+        records = self.env["sale.order"].shop_claim_meta_purchase_events(25)
+        self.assertNotIn(order.id, [item["order_id"] for item in records])
+        self.assertEqual(order.x_meta_capi_status, "pending")
 
     def test_mercadopago_rpc_backfills_details_once(self):
         order = self._order()
