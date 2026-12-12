@@ -20,6 +20,12 @@
                         </div>
                     </div>
                 </setting>
+                <setting id="suplex_shipping_quote_cart" string="Cotizador en carrito">
+                    <field name="x_shipping_quote_cart_enabled"/>
+                </setting>
+                <setting id="suplex_shipping_quote_checkout" string="Cotizador en checkout">
+                    <field name="x_shipping_quote_checkout_enabled"/>
+                </setting>
                 <setting id="suplex_mercadopago_paused" string="Pausar Mercado Pago (tienda online)"
                          help="Tildalo si hay un problema con Mercado Pago: la web deja de ofrecer el botón de pago y los pedidos se coordinan por WhatsApp.">
                     <field name="x_mercadopago_paused"/>
