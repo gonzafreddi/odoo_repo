@@ -35,6 +35,10 @@
                             <label for="correo_argentino_origin_postal_code" class="col-lg-4 o_light_label"/>
                             <field name="correo_argentino_origin_postal_code"/>
                         </div>
+                        <div class="row mt8">
+                            <label for="correo_argentino_shipping_financing_amount" class="col-lg-4 o_light_label"/>
+                            <field name="correo_argentino_shipping_financing_amount"/>
+                        </div>
                         <separator string="Datos del remitente para importar envíos"/>
                         <div class="row mt8"><label for="correo_argentino_sender_name" class="col-lg-4 o_light_label"/><field name="correo_argentino_sender_name"/></div>
                         <div class="row mt8"><label for="correo_argentino_sender_phone" class="col-lg-4 o_light_label"/><field name="correo_argentino_sender_phone"/></div>

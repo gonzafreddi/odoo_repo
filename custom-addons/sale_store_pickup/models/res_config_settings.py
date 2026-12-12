@@ -5,6 +5,7 @@ from odoo.exceptions import AccessError, ValidationError
 PARAM_PREFIX = "sale_store_pickup.correo_argentino."
 PASSWORD_PARAM = PARAM_PREFIX + "password"
 LABEL_API_SECRET_PARAM = PARAM_PREFIX + "label_api_secret"
+SHIPPING_FINANCING_PARAM = PARAM_PREFIX + "shipping_financing_amount"
 
 
 class ResConfigSettings(models.TransientModel):
@@ -26,6 +27,13 @@ class ResConfigSettings(models.TransientModel):
     correo_argentino_origin_postal_code = fields.Char(
         string="Código postal de origen",
         config_parameter=PARAM_PREFIX + "origin_postal_code",
+    )
+    correo_argentino_shipping_financing_amount = fields.Float(
+        string="Financiamiento de envío (ARS)",
+        config_parameter=SHIPPING_FINANCING_PARAM,
+        default=0.0,
+        digits=(16, 2),
+        help="Importe fijo que Suplex financia por pedido. Se descuenta de la tarifa mostrada al cliente.",
     )
     correo_argentino_sender_name = fields.Char(string="Nombre del remitente", config_parameter=PARAM_PREFIX + "sender_name")
     correo_argentino_sender_phone = fields.Char(string="Teléfono del remitente", config_parameter=PARAM_PREFIX + "sender_phone")
@@ -102,6 +110,10 @@ class ResConfigSettings(models.TransientModel):
                     "ID de cliente y código postal de origen."
                 )
             )
+        if self.correo_argentino_shipping_financing_amount < 0:
+            raise ValidationError(
+                _("El financiamiento del envío no puede ser negativo.")
+            )
 
         label_api_url = (self.correo_label_api_url or "").strip()
         label_secret = self.correo_label_api_secret_input or ""
@@ -150,6 +162,9 @@ class ResConfigSettings(models.TransientModel):
                 PARAM_PREFIX + "origin_postal_code"
             )
             or "",
+            "shippingFinancingAmount": float(
+                params.get_param(SHIPPING_FINANCING_PARAM) or 0
+            ),
             "sender": {
                 "name": params.get_param(PARAM_PREFIX + "sender_name") or self.env.company.name or "",
                 "phone": params.get_param(PARAM_PREFIX + "sender_phone") or company_partner.phone or "",

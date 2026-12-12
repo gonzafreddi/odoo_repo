@@ -68,6 +68,13 @@ class SaleOrder(models.Model):
         currency_field="currency_id",
         help="Costo cotizado del envío. Se completa manualmente.",
     )
+    x_shipping_financed_amount = fields.Monetary(
+        string="Financiamiento del envío",
+        currency_field="currency_id",
+        readonly=True,
+        copy=False,
+        help="Importe del costo postal que Suplex financió y no cobró al cliente.",
+    )
     x_shipping_products_weight_g = fields.Integer(
         string="Peso total de productos (g)",
         readonly=True,

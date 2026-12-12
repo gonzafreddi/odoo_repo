@@ -48,6 +48,7 @@
                             <field name="x_shipping_state_id"/>
                             <field name="x_shipping_zip"/>
                             <field name="x_shipping_real_cost"/>
+                            <field name="x_shipping_financed_amount"/>
                             <field name="x_shipping_products_weight_g"/>
                             <field name="x_shipping_total_weight_g"/>
                         </group>

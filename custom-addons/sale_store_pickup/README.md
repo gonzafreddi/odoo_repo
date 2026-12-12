@@ -72,7 +72,10 @@ El dominio para obtener exclusivamente retiros es:
 ## Correo Argentino MiCorreo
 
 La activación, usuario, contraseña, ID de cliente y código postal de origen se
-configuran en **Ajustes → Ventas → Correo Argentino MiCorreo**. La contraseña
+configuran en **Ajustes → Ventas → Correo Argentino MiCorreo**. En esos ajustes
+también se define el **Financiamiento de envío (ARS)**, un importe fijo por
+pedido que se descuenta de la cotización mostrada al cliente (sin permitir un
+precio negativo). La contraseña
 guardada no vuelve a mostrarse: dejá el campo vacío para conservarla o marcá
 **Eliminar contraseña guardada** para borrarla. Odoo impide activar la
 integración si falta algún dato requerido.
@@ -91,9 +94,11 @@ empaquetador asigna las unidades a una o más cajas, suma el peso de los product
 y agrega la tara de cada caja. El pedido guarda el detalle de cada bulto y el
 peso total.
 
-El precio que paga el cliente es el **Precio fijo** configurado en el
-transportista de Correo Argentino. La tarifa agregada de MiCorreo se conserva
-como costo real informativo del pedido.
+En las cotizaciones de MiCorreo, el cliente ve la tarifa total menos el
+financiamiento configurado. El pedido conserva por separado el costo cotizado
+por Correo Argentino (`x_shipping_real_cost`) y el importe financiado por
+Suplex (`x_shipping_financed_amount`); el valor financiado no se muestra al
+cliente.
 
 Nest guarda las cotizaciones temporales en PostgreSQL, en la base indicada por
 `SHIPPING_DATABASE_URL`. Crea la tabla y el índice al guardar o recuperar la
