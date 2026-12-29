@@ -1,15 +1,28 @@
 import base64
 import json
+import logging
 import random
+import re
+import time
 from datetime import date, timedelta
 from io import BytesIO
 
 import qrcode
+from lxml import etree
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_round
 from .arca_constants import IVA_CODES, RECEPTOR, TIPOS, RATE, digits, valid_cuit
-from ..services.arca_client import ArcaClient, ArcaTransportError, ArcaRejection
+from ..services.arca_client import WSFE_NS, ArcaTransportError, ArcaRejection
+
+_logger = logging.getLogger(__name__)
+
+# Advisory-lock namespace for this module (pg_advisory_lock(int, int)).
+ARCA_LOCK_NAMESPACE = 20260301
+# ARCA codes worth retrying automatically (10016: número/fecha no correlativo).
+RETRYABLE_CODES = {"10016"}
+COMPROBANTES_C = ("11", "12", "13")
+LETRAS = {"1": "A", "2": "A", "3": "A", "6": "B", "7": "B", "8": "B", "11": "C", "12": "C", "13": "C"}
 
 
 class ArcaComprobante(models.Model):
@@ -359,309 +372,476 @@ class ArcaComprobante(models.Model):
         return self._prepare_values(order, emisor, "web", fecha)
 
     def _wsfe_request(self, numero):
-        from lxml import etree
+        """Build the ``FeCAEReq`` element.
 
-        ns = "http://ar.gov.afip.dif.FEV1/"
-        q = lambda name: "{%s}%s" % (ns, name)
-        r = self
+        Element order follows the WSFEv1 WSDL sequence (the .NET service is
+        order sensitive): ... ImpOpEx, ImpTrib, ImpIVA, MonId, MonCotiz,
+        CondicionIVAReceptorId, CbtesAsoc, Tributos, Iva.
+        """
+        self.ensure_one()
+
+        def q(name):
+            return "{%s}%s" % (WSFE_NS, name)
+
+        def money(value):
+            return "%.2f" % (value or 0.0)
+
         req = etree.Element(q("FeCAEReq"))
         head = etree.SubElement(req, q("FeCabReq"))
         etree.SubElement(head, q("CantReg")).text = "1"
-        etree.SubElement(head, q("PtoVta")).text = str(r.punto_venta)
-        etree.SubElement(head, q("CbteTipo")).text = r.tipo_comprobante
-        dets = etree.SubElement(req, q("FeDetReq"))
-        det = etree.SubElement(dets, q("FECAEDetRequest"))
+        etree.SubElement(head, q("PtoVta")).text = str(self.punto_venta)
+        etree.SubElement(head, q("CbteTipo")).text = self.tipo_comprobante
+        det = etree.SubElement(
+            etree.SubElement(req, q("FeDetReq")), q("FECAEDetRequest")
+        )
         values = [
-            ("Concepto", r.concepto),
-            ("DocTipo", r.doc_tipo),
-            ("DocNro", r.doc_nro or "0"),
-            ("CbteDesde", numero),
-            ("CbteHasta", numero),
-            ("CbteFch", r.fecha.strftime("%Y%m%d")),
-            ("ImpTotal", r.importe_total),
-            ("ImpTotConc", r.importe_no_gravado),
-            ("ImpNeto", r.importe_neto),
-            ("ImpOpEx", r.importe_exento),
-            ("ImpIVA", r.importe_iva),
-            ("ImpTrib", 0),
+            ("Concepto", self.concepto),
+            ("DocTipo", self.doc_tipo or "99"),
+            ("DocNro", digits(self.doc_nro) or "0"),
+            ("CbteDesde", str(numero)),
+            ("CbteHasta", str(numero)),
+            ("CbteFch", self.fecha.strftime("%Y%m%d")),
+            ("ImpTotal", money(self.importe_total)),
+            ("ImpTotConc", money(self.importe_no_gravado)),
+            ("ImpNeto", money(self.importe_neto)),
+            ("ImpOpEx", money(self.importe_exento)),
+            ("ImpTrib", money(0)),
+            ("ImpIVA", money(self.importe_iva)),
             ("MonId", "PES"),
-            ("MonCotiz", 1),
-            ("CondicionIVAReceptorId", r.condicion_iva_receptor),
+            ("MonCotiz", "1"),
+            ("CondicionIVAReceptorId", self.condicion_iva_receptor or "5"),
         ]
-        for name, val in values:
-            text = (
-                ("%.2f" % val)
-                if name.startswith("Imp") or name in ("MonCotiz",)
-                else str(val)
-            )
+        for name, text in values:
             etree.SubElement(det, q(name)).text = text
-        if r.iva_line_ids and r.tipo_comprobante not in ("11", "12", "13"):
+        if self.comprobante_asociado_id:
+            asociado = self.comprobante_asociado_id
+            row = etree.SubElement(etree.SubElement(det, q("CbtesAsoc")), q("CbteAsoc"))
+            for name, text in (
+                ("Tipo", asociado.tipo_comprobante),
+                ("PtoVta", str(asociado.punto_venta)),
+                ("Nro", str(asociado.numero)),
+                ("Cuit", digits(asociado.emisor_id.cuit)),
+                ("CbteFch", asociado.fecha.strftime("%Y%m%d")),
+            ):
+                etree.SubElement(row, q(name)).text = text
+        if self.iva_line_ids and self.tipo_comprobante not in COMPROBANTES_C:
             iva = etree.SubElement(det, q("Iva"))
-            for line in r.iva_line_ids:
+            for line in self.iva_line_ids:
                 row = etree.SubElement(iva, q("AlicIva"))
                 etree.SubElement(row, q("Id")).text = line.alicuota_code
-                etree.SubElement(row, q("BaseImp")).text = "%.2f" % line.base
-                etree.SubElement(row, q("Importe")).text = "%.2f" % line.importe
-        if r.comprobante_asociado_id:
-            assoc = etree.SubElement(det, q("CbtesAsoc"))
-            row = etree.SubElement(assoc, q("CbteAsoc"))
-            a = r.comprobante_asociado_id
-            for k, v in [
-                ("Tipo", a.tipo_comprobante),
-                ("PtoVta", a.punto_venta),
-                ("Nro", a.numero),
-                ("Cuit", a.emisor_id.cuit),
-                ("CbteFch", a.fecha.strftime("%Y%m%d")),
-            ]:
-                etree.SubElement(row, q(k)).text = str(v)
+                etree.SubElement(row, q("BaseImp")).text = money(line.base)
+                etree.SubElement(row, q("Importe")).text = money(line.importe)
         return req
 
-    def _autorizar(self):
-        self.ensure_one()
-        from lxml import etree
+    # ------------------------------------------------------------------
+    # Autorización ARCA
+    # ------------------------------------------------------------------
+    #
+    # Reglas de numeración (ver README):
+    # * El punto de venta de cada emisor se usa SOLO desde este módulo.
+    # * Cada (emisor, tipo de comprobante) se serializa con un advisory lock
+    #   de sesión de Postgres, que sobrevive a los commits intermedios.
+    # * Antes de enviar un número N se persiste ``numero_intentado = N`` y se
+    #   hace commit. Si después se corta la comunicación, el próximo intento
+    #   (bajo el mismo lock) compara contra FECompUltimoAutorizado:
+    #     - numero_intentado <= último autorizado  -> ese número es nuestro:
+    #       se consulta con FECompConsultar y se recupera el CAE.
+    #     - numero_intentado  > último autorizado  -> nunca llegó a ARCA: se limpia.
+    #   Así nunca se pide un número nuevo mientras haya uno "en vuelo" sin
+    #   resolver y nunca se asigna el CAE de otra venta.
 
+    def _arca_lock_key(self):
+        self.ensure_one()
+        return self.emisor_id.id * 100 + int(self.tipo_comprobante)
+
+    @staticmethod
+    def _arca_acquire_lock(cr, key, wait):
+        """Try to take the session advisory lock for ``wait`` seconds."""
+        deadline = time.monotonic() + max(wait, 0)
+        while True:
+            cr.execute("SELECT pg_try_advisory_lock(%s, %s)", (ARCA_LOCK_NAMESPACE, key))
+            if cr.fetchone()[0]:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
+
+    @staticmethod
+    def _arca_error_codes(exc):
+        return set(re.findall(r"(\d+)\s*:", str(exc)))
+
+    @staticmethod
+    def _arca_parse_date(value):
+        value = (value or "").strip()
+        if len(value) != 8:
+            return False
+        return date(int(value[:4]), int(value[4:6]), int(value[6:8]))
+
+    def _arca_inline_allowed(self):
+        """Inline (same transaction, no commits) authorization.
+
+        Used when the record is not yet visible from a new cursor: always for
+        the simulated environment, and for real environments only when the
+        caller explicitly asks for it (tests) with ``arca_inline=True``.
+        """
+        return self.emisor_id.ambiente == "simulado" or self.env.context.get(
+            "arca_inline"
+        )
+
+    def _autorizar(self, wait=10):
+        """Authorize this comprobante with ARCA.
+
+        Runs in a dedicated cursor so a granted CAE is committed immediately
+        and never lost by a rollback of the caller. Returns True when the
+        comprobante ends authorized.
+        """
+        self.ensure_one()
         if self.state == "autorizado":
             return True
-        # Independent cursor preserves a granted CAE even when the caller's transaction rolls back.
+        if self.env.context.get("arca_inline"):
+            return self._autorizar_inline()
         with self.env.registry.cursor() as cr:
-            env = self.env(cr=cr)
+            env = self.env(cr=cr, su=True)
             rec = env["arca.comprobante"].browse(self.id)
             if not rec.exists():
-                # A fresh cursor cannot see uncommitted caller rows. Production stays queued
-                # for cron after commit; only simulation can safely authorize inline.
-                if self.emisor_id.ambiente == "simulado":
-                    return self._autorizar_in_current_transaction()
+                # Created in the caller's uncommitted transaction.
+                if self._arca_inline_allowed():
+                    return self._autorizar_inline()
                 return False
-            em = rec.emisor_id
-            cr.execute("SELECT id FROM arca_emisor WHERE id=%s FOR UPDATE", (em.id,))
-            rec.write({"intentos": rec.intentos + 1})
-            client = None
+            key = rec._arca_lock_key()
+            if not self._arca_acquire_lock(cr, key, wait):
+                _logger.info("ARCA: lock ocupado para comprobante %s, queda en cola", rec.id)
+                cr.rollback()
+                return False
             try:
-                if em.ambiente == "simulado":
-                    last = (
-                        env["arca.comprobante"]
-                        .search(
-                            [
-                                ("emisor_id", "=", em.id),
-                                ("tipo_comprobante", "=", rec.tipo_comprobante),
-                                ("punto_venta", "=", rec.punto_venta),
-                                ("state", "=", "autorizado"),
-                            ],
-                            order="numero desc",
-                            limit=1,
-                        )
-                        .numero
-                    )
-                    n = last + 1
-                    rec.write(
-                        {
-                            "numero": n,
-                            "cae": "%014d" % random.randrange(10**13, 10**14),
-                            "cae_vencimiento": rec.fecha + timedelta(days=10),
-                            "state": "autorizado",
-                            "error_message": False,
-                        }
+                # New snapshot after taking the lock (REPEATABLE READ).
+                cr.commit()
+                env.invalidate_all()
+                try:
+                    return rec._autorizar_locked(cr.commit)
+                except ArcaTransportError as exc:
+                    cr.rollback()
+                    env.invalidate_all()
+                    rec._arca_mark_error(str(exc), transporte=True)
+                    cr.commit()
+                    return False
+                except Exception as exc:  # noqa: BLE001 - never break the caller
+                    cr.rollback()
+                    env.invalidate_all()
+                    if not isinstance(exc, (ArcaRejection, UserError)):
+                        _logger.exception("Error al autorizar comprobante ARCA %s", rec.id)
+                    codes = self._arca_error_codes(exc)
+                    rec._arca_mark_error(
+                        str(exc), transporte=bool(codes & RETRYABLE_CODES)
                     )
                     cr.commit()
-                    return True
-                client = em._arca_client()
-                if rec.numero_intentado:
-                    try:
-                        recovered = client.consultar(
-                            rec.punto_venta,
-                            int(rec.tipo_comprobante),
-                            rec.numero_intentado,
-                        )
-                    except ArcaRejection as consult_error:
-                        if (
-                            "no existe" not in str(consult_error).lower()
-                            and "inexistente" not in str(consult_error).lower()
-                        ):
-                            raise
-                        recovered = False
-                    detail = (
-                        recovered.xpath('//*[local-name()="FECompConsultarResult"]')
-                        if recovered is not False
-                        else []
-                    )
-                    if detail:
-                        result = detail[0]
-                        get = lambda key: result.xpath(
-                            './/*[local-name()="%s"]/text()' % key
-                        )
-                        issue_date = (get("CbteFch") or [""])[0]
-                        amount = (get("ImpTotal") or [""])[0]
-                        doc_nro = (get("DocNro") or [""])[0]
-                        cae = (get("CodAut") or [""])[0]
-                        if (
-                            issue_date == rec.fecha.strftime("%Y%m%d")
-                            and abs(float(amount or 0) - rec.importe_total) < 0.005
-                            and str(doc_nro) == str(rec.doc_nro or "0")
-                            and cae
-                        ):
-                            expiry = (get("FchVto") or [""])[0]
-                            rec.write(
-                                {
-                                    "numero": rec.numero_intentado,
-                                    "cae": cae,
-                                    "cae_vencimiento": (
-                                        date(
-                                            int(expiry[:4]),
-                                            int(expiry[4:6]),
-                                            int(expiry[6:8]),
-                                        )
-                                        if expiry
-                                        else False
-                                    ),
-                                    "state": "autorizado",
-                                    "error_transporte": False,
-                                    "error_message": False,
-                                    "response_xml": client.last_response_xml,
-                                }
-                            )
-                            cr.commit()
-                            return True
-                n = client.ultimo(rec.punto_venta, int(rec.tipo_comprobante)) + 1
-                rec.write({"numero_intentado": n})
-                request_payload = rec._wsfe_request(n)
-                request_xml = etree.tostring(
-                    request_payload, encoding="unicode", pretty_print=True
-                )
-                rec.write({"request_xml": request_xml})
-                cr.commit()
-                tree = client.solicitar(request_payload)
-                rec.write(
-                    {
-                        "request_xml": client.last_request_xml,
-                        "response_xml": client.last_response_xml,
-                    }
-                )
-                result = tree.xpath('//*[local-name()="Resultado"]/text()')
-                cae = tree.xpath('//*[local-name()="CAE"]/text()')
-                exp = tree.xpath('//*[local-name()="CAEFchVto"]/text()')
-                xml = client.last_response_xml
-                if result and result[0] == "A" and cae:
-                    rec.write(
-                        {
-                            "numero": n,
-                            "cae": cae[0],
-                            "cae_vencimiento": (
-                                date(
-                                    int(exp[0][:4]), int(exp[0][4:6]), int(exp[0][6:8])
-                                )
-                                if exp
-                                else False
-                            ),
-                            "state": "autorizado",
-                            "response_xml": xml,
-                            "error_message": False,
-                        }
-                    )
-                elif result and result[0] == "P":
-                    obs = tree.xpath(
-                        '//*[local-name()="Observaciones"]/*[local-name()="Obs"]'
-                    )
-                    rec.write(
-                        {
-                            "numero": n,
-                            "state": "error",
-                            "error_message": "; ".join(
-                                ": ".join(
-                                    (
-                                        x.xpath('./*[local-name()="Code"]/text()')
-                                        or [""]
-                                    )[0:1]
-                                    + (
-                                        x.xpath('./*[local-name()="Msg"]/text()')
-                                        or [""]
-                                    )
-                                )
-                                for x in obs
-                            )
-                            or "ARCA devolvió autorización parcial.",
-                            "response_xml": xml,
-                        }
-                    )
-                else:
-                    errs = tree.xpath('//*[local-name()="Msg"]/text()')
-                    rec.write(
-                        {
-                            "numero": n,
-                            "state": "error",
-                            "error_message": "; ".join(errs)
-                            or "ARCA rechazó el comprobante",
-                            "response_xml": xml,
-                        }
-                    )
-                cr.commit()
-                return rec.state == "autorizado"
-            except ArcaTransportError as exc:
-                rec.write(
-                    {
-                        "state": "error",
-                        "error_transporte": True,
-                        "error_message": str(exc),
-                        "request_xml": getattr(
-                            client, "last_request_xml", rec.request_xml
-                        ),
-                        "response_xml": getattr(client, "last_response_xml", ""),
-                    }
+                    return False
+            finally:
+                cr.execute(
+                    "SELECT pg_advisory_unlock(%s, %s)", (ARCA_LOCK_NAMESPACE, key)
                 )
                 cr.commit()
-                return False
-            except Exception as exc:
-                cr.rollback()
-                import logging
 
-                logging.getLogger(__name__).exception(
-                    "Error al autorizar comprobante ARCA %s", self.id
-                )
-                with self.env.registry.cursor() as error_cr:
-                    error_rec = self.env(cr=error_cr)["arca.comprobante"].browse(
-                        self.id
-                    )
-                    if error_rec.exists():
-                        error_rec.write(
-                            {
-                                "state": "error",
-                                "error_transporte": False,
-                                "error_message": str(exc),
-                                "request_xml": getattr(
-                                    client, "last_request_xml", error_rec.request_xml
-                                ),
-                                "response_xml": getattr(
-                                    client, "last_response_xml", error_rec.response_xml
-                                ),
-                            }
-                        )
-                    error_cr.commit()
-                return False
-
-    def _autorizar_in_current_transaction(self):
+    def _autorizar_inline(self):
+        """Same algorithm in the current transaction (no commits, xact lock)."""
         self.ensure_one()
-        em = self.emisor_id
-        if em.ambiente == "simulado":
-            last = self.search(
-                [
-                    ("emisor_id", "=", em.id),
-                    ("tipo_comprobante", "=", self.tipo_comprobante),
-                    ("punto_venta", "=", self.punto_venta),
-                    ("state", "=", "autorizado"),
-                ],
-                order="numero desc",
-                limit=1,
-            ).numero
-            self.write(
+        self.env.cr.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            (ARCA_LOCK_NAMESPACE, self._arca_lock_key()),
+        )
+        rec = self.sudo()
+        try:
+            return rec._autorizar_locked(lambda: None)
+        except ArcaTransportError as exc:
+            rec._arca_mark_error(str(exc), transporte=True)
+            return False
+        except (ArcaRejection, UserError) as exc:
+            codes = self._arca_error_codes(exc)
+            rec._arca_mark_error(str(exc), transporte=bool(codes & RETRYABLE_CODES))
+            return False
+
+    def _arca_mark_error(self, message, transporte=False):
+        """Store an error. ``numero_intentado`` is left untouched on purpose:
+        only the resolution step decides whether a number was used."""
+        self.write(
+            {
+                "state": "error",
+                "error_message": message,
+                "error_transporte": transporte,
+            }
+        )
+
+    def _autorizar_locked(self, commit):
+        """Core algorithm; caller holds the lock. ``commit`` persists progress."""
+        self.ensure_one()
+        rec = self
+        if rec.state == "autorizado":
+            return True
+        emisor = rec.emisor_id
+        if emisor.ambiente == "simulado":
+            return rec._autorizar_simulado(commit)
+
+        client = emisor._arca_client()
+        tipo = int(rec.tipo_comprobante)
+        ultimo = client.ultimo(rec.punto_venta, tipo)
+
+        en_vuelo = self.search(
+            [
+                ("emisor_id", "=", emisor.id),
+                ("tipo_comprobante", "=", rec.tipo_comprobante),
+                ("punto_venta", "=", rec.punto_venta),
+                ("numero_intentado", ">", 0),
+                ("state", "!=", "autorizado"),
+            ],
+            order="numero_intentado",
+        )
+        resultados = {}
+        for pendiente in en_vuelo:
+            resultados[pendiente.id] = pendiente._arca_resolver_en_vuelo(client, ultimo)
+        commit()
+        if rec.state == "autorizado":
+            return True
+        if resultados.get(rec.id) == "inconsistente":
+            # Needs a human: never reuse the number nor request a new one.
+            return False
+
+        numero = ultimo + 1
+        payload = rec._wsfe_request(numero)
+        rec.write(
+            {
+                "numero_intentado": numero,
+                "intentos": rec.intentos + 1,
+                "state": "en_cola",
+                "request_xml": etree.tostring(
+                    payload, encoding="unicode", pretty_print=True
+                ),
+            }
+        )
+        commit()
+        try:
+            tree = client.solicitar(payload)
+        except ArcaRejection as exc:
+            codes = self._arca_error_codes(exc)
+            rec.write(
                 {
-                    "numero": last + 1,
-                    "cae": "%014d" % random.randrange(10**13, 10**14),
-                    "cae_vencimiento": self.fecha + timedelta(days=10),
-                    "state": "autorizado",
-                    "error_message": False,
+                    "numero_intentado": 0,
+                    "state": "error",
+                    "error_transporte": bool(codes & RETRYABLE_CODES),
+                    "error_message": str(exc),
+                    "response_xml": client.last_response_xml,
                 }
             )
+            commit()
+            return False
+        # ArcaTransportError propagates: numero_intentado stays set so the
+        # next attempt resolves it.
+        return rec._arca_aplicar_respuesta(tree, numero, client, commit)
+
+    def _arca_aplicar_respuesta(self, tree, numero, client, commit):
+        rec = self
+        result = (tree.xpath('//*[local-name()="FECAEDetResponse"]/*[local-name()="Resultado"]/text()')
+                  or tree.xpath('//*[local-name()="Resultado"]/text()'))
+        cae = tree.xpath('//*[local-name()="FECAEDetResponse"]/*[local-name()="CAE"]/text()')
+        vto = tree.xpath('//*[local-name()="FECAEDetResponse"]/*[local-name()="CAEFchVto"]/text()')
+        if result and result[0] == "A" and cae and cae[0].strip():
+            rec.write(
+                {
+                    "numero": numero,
+                    "cae": cae[0].strip(),
+                    "cae_vencimiento": self._arca_parse_date(vto[0] if vto else ""),
+                    "state": "autorizado",
+                    "error_message": False,
+                    "error_transporte": False,
+                    "response_xml": client.last_response_xml,
+                }
+            )
+            commit()
             return True
+        observaciones = []
+        for obs in tree.xpath('//*[local-name()="Observaciones"]/*[local-name()="Obs"]'):
+            code = obs.xpath('./*[local-name()="Code"]/text()')
+            msg = obs.xpath('./*[local-name()="Msg"]/text()')
+            observaciones.append(
+                "%s: %s" % (code[0] if code else "Obs", msg[0] if msg else "")
+            )
+        message = "; ".join(observaciones) or _("ARCA rechazó el comprobante.")
+        codes = self._arca_error_codes(message)
+        rec.write(
+            {
+                "numero_intentado": 0,
+                "state": "error",
+                "error_transporte": bool(codes & RETRYABLE_CODES),
+                "error_message": message,
+                "response_xml": client.last_response_xml,
+            }
+        )
+        commit()
         return False
+
+    def _arca_resolver_en_vuelo(self, client, ultimo):
+        """Resolve a comprobante whose number may or may not have reached ARCA."""
+        self.ensure_one()
+        numero = self.numero_intentado
+        usado_localmente = self.search_count(
+            [
+                ("emisor_id", "=", self.emisor_id.id),
+                ("tipo_comprobante", "=", self.tipo_comprobante),
+                ("punto_venta", "=", self.punto_venta),
+                ("numero", "=", numero),
+                ("state", "=", "autorizado"),
+                ("id", "!=", self.id),
+            ]
+        )
+        if numero > ultimo or usado_localmente:
+            self.write({"numero_intentado": 0})
+            return "limpiado"
+        try:
+            tree = client.consultar(self.punto_venta, int(self.tipo_comprobante), numero)
+        except ArcaRejection as exc:
+            if "602" in self._arca_error_codes(exc):
+                self.write({"numero_intentado": 0})
+                return "limpiado"
+            raise
+
+        def get(tag):
+            values = tree.xpath(
+                '//*[local-name()="ResultGet"]/*[local-name()="%s"]/text()' % tag
+            ) or tree.xpath('//*[local-name()="%s"]/text()' % tag)
+            return values[0].strip() if values else ""
+
+        cae = get("CodAut")
+        importe = float(get("ImpTotal") or 0)
+        doc_nro = digits(get("DocNro")) or "0"
+        doc_local = digits(self.doc_nro) or "0"
+        if (
+            not cae
+            or abs(importe - self.importe_total) >= 0.01
+            or int(doc_nro) != int(doc_local)
+        ):
+            self.write(
+                {
+                    "numero_intentado": 0,
+                    "state": "error",
+                    "error_transporte": False,
+                    "error_message": _(
+                        "El número %(numero)s figura en ARCA con otros datos "
+                        "(importe %(importe).2f, documento %(doc)s): revisar manualmente.",
+                        numero=numero,
+                        importe=importe,
+                        doc=doc_nro,
+                    ),
+                    "response_xml": client.last_response_xml,
+                }
+            )
+            return "inconsistente"
+        self.write(
+            {
+                "numero": numero,
+                "cae": cae,
+                "cae_vencimiento": self._arca_parse_date(get("FchVto")),
+                "state": "autorizado",
+                "error_message": False,
+                "error_transporte": False,
+                "response_xml": client.last_response_xml,
+            }
+        )
+        return "recuperado"
+
+    def _autorizar_simulado(self, commit):
+        rec = self
+        last = self.search(
+            [
+                ("emisor_id", "=", rec.emisor_id.id),
+                ("tipo_comprobante", "=", rec.tipo_comprobante),
+                ("punto_venta", "=", rec.punto_venta),
+                ("state", "=", "autorizado"),
+            ],
+            order="numero desc",
+            limit=1,
+        ).numero
+        rec.write(
+            {
+                "numero": last + 1,
+                "intentos": rec.intentos + 1,
+                "cae": "%014d" % random.randrange(10**13, 10**14),
+                "cae_vencimiento": rec.fecha + timedelta(days=10),
+                "state": "autorizado",
+                "error_message": False,
+                "error_transporte": False,
+            }
+        )
+        commit()
+        return True
+
+    def _arca_letra(self):
+        return LETRAS.get(self.tipo_comprobante, "")
+
+    def _arca_receipt_values(self):
+        """Non-secret data the POS receipt needs."""
+        self.ensure_one()
+        emisor = self.emisor_id
+        condiciones = dict(emisor._fields["condicion_iva"].selection)
+        receptores = dict(self._fields["condicion_iva_receptor"].selection)
+        doc_tipos = dict(self._fields["doc_tipo"].selection)
+        return {
+            "order_id": self.pos_order_id.id or self.sale_order_id.id,
+            "comprobante_id": self.id,
+            "state": self.state,
+            "error_message": self.error_message or False,
+            "simulado": emisor.ambiente == "simulado",
+            "emisor": {
+                "name": emisor.name,
+                "razon_social": emisor.razon_social or emisor.name,
+                "cuit": emisor.cuit,
+                "condicion_iva": condiciones.get(emisor.condicion_iva),
+                "ingresos_brutos": emisor.ingresos_brutos or False,
+                "inicio_actividades": (
+                    emisor.inicio_actividades.strftime("%d/%m/%Y")
+                    if emisor.inicio_actividades
+                    else False
+                ),
+                "domicilio": emisor.domicilio_comercial or False,
+            },
+            "tipo": dict(self._fields["tipo_comprobante"].selection).get(
+                self.tipo_comprobante
+            ),
+            "tipo_codigo": int(self.tipo_comprobante),
+            "letra": self._arca_letra(),
+            "numero": (
+                "%05d-%08d" % (self.punto_venta, self.numero) if self.numero else False
+            ),
+            "fecha": self.fecha.strftime("%d/%m/%Y") if self.fecha else False,
+            "receptor": {
+                "nombre": self.partner_id.name or _("Consumidor final"),
+                "doc_tipo": doc_tipos.get(self.doc_tipo) if self.doc_tipo != "99" else False,
+                "doc_nro": self.doc_nro if self.doc_tipo != "99" else False,
+                "condicion_iva": receptores.get(self.condicion_iva_receptor),
+            },
+            "discrimina_iva": self.tipo_comprobante not in COMPROBANTES_C,
+            "importe_total": self.importe_total,
+            "importe_neto": self.importe_neto,
+            "importe_iva": self.importe_iva,
+            "iva": [
+                {
+                    "alicuota": dict(line._fields["alicuota_code"].selection).get(
+                        line.alicuota_code
+                    ),
+                    "base": line.base,
+                    "importe": line.importe,
+                }
+                for line in self.iva_line_ids
+            ],
+            "cae": self.cae or False,
+            "cae_vencimiento": (
+                self.cae_vencimiento.strftime("%d/%m/%Y") if self.cae_vencimiento else False
+            ),
+            "qr_url": self.qr_url or False,
+            "qr_image": (
+                "data:image/png;base64,%s" % self.qr_image.decode()
+                if self.qr_image
+                else False
+            ),
+        }
 
     def action_autorizar(self):
         for rec in self:
@@ -715,7 +895,7 @@ class ArcaComprobante(models.Model):
             order="id",
         )
         for rec in records:
-            rec._autorizar()
+            rec._autorizar(wait=30)
 
 
 class ArcaComprobanteIva(models.Model):

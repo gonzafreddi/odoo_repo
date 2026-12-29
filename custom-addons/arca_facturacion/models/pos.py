@@ -1,6 +1,10 @@
+import logging
+
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 from odoo.fields import Command
+
+_logger = logging.getLogger(__name__)
 
 
 class PosConfig(models.Model):
@@ -86,7 +90,10 @@ class PosSession(models.Model):
 
 class PosOrder(models.Model):
     _inherit = "pos.order"
-    arca_emisor_id = fields.Many2one("arca.emisor", check_company=True)
+
+    arca_emisor_id = fields.Many2one(
+        "arca.emisor", string="Emisor ARCA", check_company=True, copy=False
+    )
     arca_comprobante_ids = fields.One2many(
         "arca.comprobante", "pos_order_id", string="Comprobantes ARCA"
     )
@@ -95,7 +102,7 @@ class PosOrder(models.Model):
         compute="_compute_arca_comprobante",
         string="Último comprobante ARCA",
     )
-    arca_comprobante_count = fields.Integer(compute="_compute_arca_comprobante_count")
+    arca_comprobante_count = fields.Integer(compute="_compute_arca_comprobante")
     arca_estado = fields.Selection(
         [
             ("no_facturar", "Sin factura"),
@@ -103,35 +110,52 @@ class PosOrder(models.Model):
             ("facturado", "Facturado"),
             ("error", "Error"),
         ],
+        string="Estado ARCA",
         compute="_compute_arca_estado",
         store=True,
     )
     arca_refund_facturable = fields.Boolean(
-        compute="_compute_arca_refund_facturable", store=True
+        string="Facturable en ARCA",
+        compute="_compute_arca_refund_facturable",
+        search="_search_arca_refund_facturable",
+        help="Falso para devoluciones cuyo pedido original no fue facturado.",
     )
 
     @api.depends("arca_comprobante_ids.state")
     def _compute_arca_comprobante(self):
-        for o in self:
-            o.arca_comprobante_id = (
-                o.arca_comprobante_ids.filtered(
-                    lambda c: c.state == "autorizado"
-                ).sorted("id")[-1:]
-                or False
-            )
-
-    @api.depends("arca_comprobante_ids")
-    def _compute_arca_comprobante_count(self):
         for order in self:
+            authorized = order.arca_comprobante_ids.filtered(
+                lambda c: c.state == "autorizado"
+            ).sorted("id")
+            order.arca_comprobante_id = authorized[-1:] or False
             order.arca_comprobante_count = len(order.arca_comprobante_ids)
 
-    @api.depends("refunded_order_id", "refunded_order_id.arca_comprobante_id")
     def _compute_arca_refund_facturable(self):
         for order in self:
+            original = order.refunded_order_id
             order.arca_refund_facturable = bool(
-                not order.refunded_order_id
-                or order.refunded_order_id.arca_comprobante_id
+                not original or original.arca_comprobante_id
             )
+
+    def _search_arca_refund_facturable(self, operator, value):
+        if operator not in ("=", "!="):
+            raise NotImplementedError()
+        positive = (operator == "=") == bool(value)
+        # Refund orders whose original order has no authorized comprobante.
+        self.env.cr.execute(
+            """
+            SELECT DISTINCT refund.order_id
+              FROM pos_order_line refund
+              JOIN pos_order_line orig ON orig.id = refund.refunded_orderline_id
+             WHERE NOT EXISTS (
+                   SELECT 1 FROM arca_comprobante c
+                    WHERE c.pos_order_id = orig.order_id
+                      AND c.state = 'autorizado'
+                      AND c.tipo_comprobante NOT IN ('3', '8', '13'))
+            """
+        )
+        not_facturable = [row[0] for row in self.env.cr.fetchall()]
+        return [("id", "not in" if positive else "in", not_facturable)]
 
     def action_view_arca_comprobantes(self):
         self.ensure_one()
@@ -145,97 +169,96 @@ class PosOrder(models.Model):
 
     @api.depends("arca_emisor_id", "arca_comprobante_ids.state")
     def _compute_arca_estado(self):
-        for o in self:
-            comps = o.arca_comprobante_ids.filtered(lambda c: c.state != "cancelado")
-            o.arca_estado = (
-                "facturado"
-                if any(c.state == "autorizado" for c in comps)
-                else (
-                    "error"
-                    if any(c.state == "error" for c in comps)
-                    else "pendiente" if o.arca_emisor_id or comps else "no_facturar"
-                )
-            )
+        for order in self:
+            comps = order.arca_comprobante_ids.filtered(lambda c: c.state != "cancelado")
+            if any(c.state == "autorizado" for c in comps):
+                order.arca_estado = "facturado"
+            elif any(c.state == "error" for c in comps):
+                order.arca_estado = "error"
+            elif order.arca_emisor_id or comps:
+                order.arca_estado = "pendiente"
+            else:
+                order.arca_estado = "no_facturar"
 
     @api.model
     def _load_pos_data_fields(self, config):
         fields_to_load = super()._load_pos_data_fields(config)
         return fields_to_load + ["arca_emisor_id"] if fields_to_load else fields_to_load
 
+    # ------------------------------------------------------------------
+    # Sync from the POS
+    # ------------------------------------------------------------------
+
     @api.model
     def _process_order(self, order, existing_order):
-        emisor = order.get("arca_emisor_id")
-        if isinstance(emisor, (list, tuple)):
-            emisor = emisor[0] if emisor else False
-        oid = super()._process_order(order, existing_order)
-        rec = self.browse(oid)
-        if emisor and rec.state == "paid" and not rec.arca_comprobante_ids:
-            try:
-                with self.env.cr.savepoint():
-                    if rec.refunded_order_id:
-                        original = rec.refunded_order_id.arca_comprobante_id
-                        if not original or original.state != "autorizado":
-                            return oid
-                        emisor = original.emisor_id.id
-                    rec.arca_emisor_id = emisor
-                    self.env["arca.comprobante"].create(
-                        self.env["arca.comprobante"]._prepare_from_pos_order(
-                            rec, rec.arca_emisor_id
-                        )
-                    )
-            except Exception:
-                import logging
+        """Create the ARCA comprobante for paid orders. Never breaks the sync."""
+        emisor_id = order.get("arca_emisor_id")
+        if isinstance(emisor_id, (list, tuple)):
+            emisor_id = emisor_id[0] if emisor_id else False
+        if isinstance(emisor_id, dict):
+            emisor_id = emisor_id.get("id")
+        order_id = super()._process_order(order, existing_order)
+        pos_order = self.browse(order_id)
+        try:
+            with self.env.cr.savepoint():
+                pos_order._arca_crear_comprobante_pos(emisor_id)
+        except Exception:  # noqa: BLE001 - invoicing must never block a sale
+            _logger.exception(
+                "No se pudo crear el comprobante ARCA para el pedido POS %s", order_id
+            )
+        return order_id
 
-                logging.getLogger(__name__).exception(
-                    "No se pudo crear el comprobante ARCA para el pedido POS %s", rec.id
-                )
-        return oid
+    def _arca_crear_comprobante_pos(self, emisor_id=False):
+        self.ensure_one()
+        if self.state not in ("paid", "done") or self.arca_comprobante_ids:
+            return False
+        Comprobante = self.env["arca.comprobante"]
+        if self.refunded_order_id:
+            # Credit note only if the original was invoiced, always with the
+            # original's emisor, whatever the POS sent.
+            original = self.refunded_order_id.arca_comprobante_id
+            if not original or original.tipo_comprobante in ("3", "8", "13"):
+                self.arca_emisor_id = False
+                return False
+            emisor = original.emisor_id
+        else:
+            emisor = self.env["arca.emisor"].browse(emisor_id).exists() if emisor_id else False
+            if not emisor:
+                return False
+        self.arca_emisor_id = emisor
+        return Comprobante.create(Comprobante._prepare_from_pos_order(self, emisor))
+
+    # ------------------------------------------------------------------
+    # Receipt data
+    # ------------------------------------------------------------------
 
     def arca_autorizar_desde_pos(self):
+        """Called by the POS after the order is synced. Returns receipt data."""
+        self.check_access("read")
         result = []
         for order in self:
-            comp = order.arca_comprobante_ids.filtered(
+            comp = order.sudo().arca_comprobante_ids.filtered(
                 lambda c: c.state not in ("cancelado",)
-            )[:1]
-            if comp and comp.state in ("en_cola", "borrador"):
-                comp._autorizar()
-            result.append(
-                {
-                    "order_id": order.id,
-                    "emisor": order.arca_emisor_id.name,
-                    "cuit": order.arca_emisor_id.cuit,
-                    "tipo": (
-                        dict(comp._fields["tipo_comprobante"].selection).get(
-                            comp.tipo_comprobante
-                        )
-                        if comp
-                        else False
-                    ),
-                    "letra": (
-                        {
-                            "1": "A",
-                            "3": "A",
-                            "6": "B",
-                            "8": "B",
-                            "11": "C",
-                            "13": "C",
-                        }.get(comp.tipo_comprobante)
-                        if comp
-                        else False
-                    ),
-                    "numero": (
-                        "%05d-%08d" % (comp.punto_venta, comp.numero) if comp else False
-                    ),
-                    "fecha": str(comp.fecha) if comp else False,
-                    "cae": comp.cae if comp else False,
-                    "cae_vencimiento": (
-                        str(comp.cae_vencimiento)
-                        if comp and comp.cae_vencimiento
-                        else False
-                    ),
-                    "qr_url": comp.qr_url if comp else False,
-                    "state": comp.state if comp else "no_facturar",
-                    "error_message": comp.error_message if comp else False,
-                }
-            )
+            ).sorted("id")[-1:]
+            if comp and comp.state in ("en_cola", "borrador") or (
+                comp and comp.state == "error" and comp.error_transporte
+            ):
+                comp._autorizar(wait=5)
+                comp.invalidate_recordset()
+                order.invalidate_recordset()
+            result.append(order._arca_receipt_data())
         return result
+
+    def arca_receipt_data(self):
+        """Receipt data for reprints, without trying to authorize."""
+        self.check_access("read")
+        return [order._arca_receipt_data() for order in self]
+
+    def _arca_receipt_data(self):
+        self.ensure_one()
+        comp = self.sudo().arca_comprobante_ids.filtered(
+            lambda c: c.state != "cancelado"
+        ).sorted("id")[-1:]
+        if not comp:
+            return {"order_id": self.id, "state": "no_facturar"}
+        return comp._arca_receipt_values()

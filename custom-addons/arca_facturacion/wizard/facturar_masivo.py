@@ -1,7 +1,10 @@
+import logging
 import uuid
 from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 
 class ArcaFacturarMasivo(models.TransientModel):
@@ -50,14 +53,12 @@ class ArcaFacturarMasivo(models.TransientModel):
             )
             existing = w.pos_order_ids.filtered(
                 lambda o: any(
-                    c.state == "autorizado"
-                    and c.tipo_comprobante not in ("3", "8", "13")
+                    c.state in ("autorizado", "en_cola", "borrador")
                     for c in o.arca_comprobante_ids
                 )
             ) | w.sale_order_ids.filtered(
                 lambda o: any(
-                    c.state == "autorizado"
-                    and c.tipo_comprobante not in ("3", "8", "13")
+                    c.state in ("autorizado", "en_cola", "borrador")
                     for c in o.arca_comprobante_ids
                 )
             )
@@ -66,7 +67,7 @@ class ArcaFacturarMasivo(models.TransientModel):
                 and order.refunded_order_id.arca_comprobante_id
             )
             w.preview = _(
-                "<p>Seleccionadas: %(pos)s ventas POS y %(web)s ventas web.</p><p>Total: %(total).2f</p><p>Se emitirán %(credits)s notas de crédito. Se omitirán %(existing)s ya facturadas y %(mixed)s de otra compañía.</p>",
+                "<p>Seleccionadas: %(pos)s ventas POS y %(web)s ventas web.</p><p>Total: %(total).2f</p><p>Se emitirán %(credits)s notas de crédito (con el emisor de la factura original). Se omitirán %(existing)s ya facturadas o en cola y %(mixed)s de otra compañía.</p>",
                 pos=len(w.pos_order_ids),
                 web=len(w.sale_order_ids),
                 total=sum(w.pos_order_ids.mapped("amount_total"))
@@ -75,6 +76,39 @@ class ArcaFacturarMasivo(models.TransientModel):
                 mixed=len(mixed),
                 credits=len(credit_notes),
             )
+
+    def _arca_emisor_para(self, order, origin):
+        """Emisor to use: refunds always go with the original's emisor."""
+        if origin == "pos" and order.refunded_order_id:
+            original = order.refunded_order_id.arca_comprobante_id
+            if not original or original.tipo_comprobante in ("3", "8", "13"):
+                return False
+            return original.emisor_id
+        return self.emisor_id
+
+    @api.model
+    def _arca_facturable(self, order, origin, issuer):
+        """An order can be (re)invoiced only if it has no live comprobante."""
+        if order.company_id != issuer.company_id:
+            return False
+        if origin == "pos" and order.state not in ("paid", "done", "invoiced"):
+            return False
+        if origin == "web" and order.state != "sale":
+            return False
+        for comp in order.arca_comprobante_ids:
+            if comp.state in ("autorizado", "en_cola", "borrador"):
+                return False
+            if comp.state == "error" and comp.numero_intentado:
+                # Unresolved in-flight number: let the retry resolve it first.
+                return False
+        return True
+
+    @api.model
+    def _arca_cancelar_errores(self, order):
+        """Previous failed comprobantes are cancelled before re-invoicing."""
+        order.arca_comprobante_ids.filtered(
+            lambda c: c.state == "error" and not c.numero_intentado
+        ).write({"state": "cancelado"})
 
     def action_facturar(self):
         self.ensure_one()
@@ -94,27 +128,14 @@ class ArcaFacturarMasivo(models.TransientModel):
             (self.sale_order_ids, "web"),
         ):
             for order in orders:
-                if origin == "pos" and order.refunded_order_id:
-                    original = order.refunded_order_id.arca_comprobante_id
-                    if not original or original.state != "autorizado":
-                        continue
-                    issuer = original.emisor_id
-                else:
-                    issuer = self.emisor_id
-                if (
-                    order.company_id != issuer.company_id
-                    or order.arca_comprobante_ids.filtered(
-                        lambda c: c.state == "autorizado"
-                        and c.tipo_comprobante not in ("3", "8", "13")
-                    )
-                ):
+                issuer = self._arca_emisor_para(order, origin)
+                if not issuer or not self._arca_facturable(order, origin, issuer):
                     continue
                 try:
                     with self.env.cr.savepoint():
+                        self._arca_cancelar_errores(order)
                         vals = (
-                            Comprobante._prepare_from_pos_order(
-                                order, issuer, self.fecha
-                            )
+                            Comprobante._prepare_from_pos_order(order, issuer, self.fecha)
                             if origin == "pos"
                             else Comprobante._prepare_from_sale_order(
                                 order, issuer, self.fecha
@@ -123,10 +144,8 @@ class ArcaFacturarMasivo(models.TransientModel):
                         vals["lote"] = batch
                         Comprobante.create(vals)
                         order.arca_emisor_id = issuer
-                except Exception:
-                    import logging
-
-                    logging.getLogger(__name__).exception(
+                except Exception:  # noqa: BLE001 - one bad order must not stop the batch
+                    _logger.exception(
                         "Error al preparar comprobante ARCA para pedido %s", order.id
                     )
         cron = self.env.ref(

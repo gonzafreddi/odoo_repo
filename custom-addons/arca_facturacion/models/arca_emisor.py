@@ -98,16 +98,22 @@ class ArcaEmisor(models.Model):
         client = self._arca_client()
         client._auth()
         client.dummy()
-        last = client.ultimo(self.punto_venta, 11)
+        tipo = self._arca_tipo_factura()
+        last = client.ultimo(self.punto_venta, int(tipo))
         return self.env["arca.comprobante"]._notify(
-            _("Conexión correcta. Último comprobante C: %s", last)
+            _("Conexión correcta. Último comprobante tipo %(tipo)s: %(last)s", tipo=tipo, last=last)
         )
+
+    def _arca_tipo_factura(self):
+        """Factura code used for connection checks (C, or B for RI)."""
+        self.ensure_one()
+        return "6" if self.condicion_iva == "responsable_inscripto" else "11"
 
     def action_consultar_ultimo(self):
         self.ensure_one()
         last = (
             0
             if self.ambiente == "simulado"
-            else self._arca_client().ultimo(self.punto_venta, 11)
+            else self._arca_client().ultimo(self.punto_venta, int(self._arca_tipo_factura()))
         )
         return self.env["arca.comprobante"]._notify(_("Último comprobante: %s", last))
