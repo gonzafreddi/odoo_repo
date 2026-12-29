@@ -33,3 +33,10 @@ class ResPartner(models.Model):
             p.arca_doc_tipo = (
                 "80" if len(n) == 11 else "96" if len(n) in (7, 8) else "99"
             )
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        fields_to_load = super()._load_pos_data_fields(config)
+        if fields_to_load:
+            fields_to_load += ["arca_condicion_iva", "arca_doc_tipo"]
+        return fields_to_load

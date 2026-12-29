@@ -17,6 +17,14 @@
         "report/comprobante_report.xml",
         "wizard/facturar_masivo_views.xml",
     ],
+    "assets": {
+        "point_of_sale._assets_pos": [
+            "arca_facturacion/static/src/**/*",
+        ],
+        "web.assets_tests": [
+            "arca_facturacion/static/tests/tours/**/*",
+        ],
+    },
     "installable": True,
     "application": True,
 }

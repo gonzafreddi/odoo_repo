@@ -238,13 +238,15 @@ class ArcaComprobante(models.Model):
             unsupported = percent_taxes.filtered(
                 lambda t: t.amount not in (0, 2.5, 5, 10.5, 21, 27)
             )
-            if unsupported:
+            discrimina = emisor.condicion_iva == "responsable_inscripto"
+            if unsupported and discrimina:
                 validation_error = _(
                     "La alícuota de IVA %(rate)s%% no está soportada.",
                     rate=unsupported[0].amount,
                 )
                 continue
-            tax = percent_taxes[:1]
+            # Factura C does not break down IVA: any tax rate is irrelevant.
+            tax = (percent_taxes - unsupported)[:1] if discrimina else self.env["account.tax"]
             rate = tax.amount if tax else RATE[emisor.alicuota_iva_default]
             code = {0: "3", 10.5: "4", 21: "5", 27: "6", 5: "8", 2.5: "9"}[rate]
             if emisor.condicion_iva != "responsable_inscripto":

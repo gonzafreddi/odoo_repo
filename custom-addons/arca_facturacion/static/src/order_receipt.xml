@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="arca_facturacion.OrderReceipt"
+       t-inherit="point_of_sale.OrderReceipt"
+       t-inherit-mode="extension">
+        <xpath expr="//ReceiptHeader" position="after">
+            <div t-if="arca and arca.emisor" class="arca-receipt-header text-center pt-2">
+                <div t-if="arca.simulado" class="arca-simulado fw-bolder border border-dark my-1">
+                    SIMULADO – sin validez fiscal
+                </div>
+                <div class="fw-bolder" t-esc="arca.emisor.razon_social"/>
+                <div>CUIT: <t t-esc="arca.emisor.cuit"/></div>
+                <div t-esc="arca.emisor.condicion_iva"/>
+                <div t-if="arca.emisor.ingresos_brutos">IIBB: <t t-esc="arca.emisor.ingresos_brutos"/></div>
+                <div t-if="arca.emisor.inicio_actividades">
+                    Inicio de actividades: <t t-esc="arca.emisor.inicio_actividades"/>
+                </div>
+                <div t-if="arca.emisor.domicilio" style="white-space: pre-line" t-esc="arca.emisor.domicilio"/>
+                <div class="arca-letra d-inline-block border border-dark fw-bolder px-3 mt-2" style="font-size: 200%;" t-esc="arca.letra"/>
+                <div class="small">Cód. <t t-esc="arca.tipo_codigo"/></div>
+                <div class="arca-numero fw-bolder">
+                    <t t-esc="arca.tipo"/> N°
+                    <t t-if="arca.numero" t-esc="arca.numero"/>
+                    <t t-else="">(pendiente)</t>
+                </div>
+                <div>Fecha: <t t-esc="arca.fecha"/></div>
+                <div class="arca-receptor pt-1">
+                    <t t-esc="arca.receptor.nombre"/>
+                    <t t-if="arca.receptor.doc_nro">
+                        — <t t-esc="arca.receptor.doc_tipo"/> <t t-esc="arca.receptor.doc_nro"/>
+                    </t>
+                    <div class="small" t-esc="arca.receptor.condicion_iva"/>
+                </div>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('before-footer')]" position="before">
+            <div t-if="arca" class="arca-receipt-footer text-center pt-3">
+                <t t-if="arca.state === 'autorizado'">
+                    <div t-if="arca.discrimina_iva" class="text-start pb-2">
+                        <div class="d-flex">
+                            <span>Neto gravado</span>
+                            <span class="ms-auto font-monospace" t-esc="formatCurrency(arca.importe_neto)"/>
+                        </div>
+                        <div t-foreach="arca.iva" t-as="iva" t-key="iva_index" class="d-flex">
+                            <span>IVA <t t-esc="iva.alicuota"/></span>
+                            <span class="ms-auto font-monospace" t-esc="formatCurrency(iva.importe)"/>
+                        </div>
+                    </div>
+                    <div class="arca-cae fw-bolder">CAE: <t t-esc="arca.cae"/></div>
+                    <div>Vto. CAE: <t t-esc="arca.cae_vencimiento"/></div>
+                    <img t-if="arcaQr" t-att-src="arcaQr" class="arca-qr mt-2" style="width: 45%; max-width: 180px;"/>
+                    <div class="small">Comprobante autorizado por ARCA</div>
+                </t>
+                <t t-else="">
+                    <div class="arca-pendiente fw-bolder">Comprobante pendiente de autorización ARCA</div>
+                    <div class="small">Se emitirá automáticamente y se puede reimprimir desde Pedidos.</div>
+                    <div t-if="arca.state === 'error' and arca.error_message" class="small" t-esc="arca.error_message"/>
+                </t>
+            </div>
+        </xpath>
+    </t>
+</templates>

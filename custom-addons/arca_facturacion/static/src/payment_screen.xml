@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="arca_facturacion.PaymentScreenButtons"
+       t-inherit="point_of_sale.PaymentScreenButtons"
+       t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('payment-buttons')]/div[1]" position="before">
+            <div t-if="arcaEmisores.length" class="arca-selector d-flex flex-column gap-1 w-100">
+                <t t-if="currentOrder.isRefund">
+                    <div class="arca-nc-info alert alert-info py-2 mb-0 small">
+                        <i class="fa fa-info-circle me-1"/>
+                        Nota de crédito automática si la venta original fue facturada.
+                    </div>
+                </t>
+                <t t-else="">
+                    <span class="small text-muted fw-bold">Facturación electrónica</span>
+                    <div class="d-flex flex-wrap gap-1">
+                        <t t-foreach="arcaEmisores" t-as="emisor" t-key="emisor.id">
+                            <button class="button btn btn-lg flex-fill lh-sm py-2 arca-emisor-button"
+                                t-att-class="arcaIsSelected(emisor) ? 'btn-primary active' : 'btn-secondary'"
+                                t-att-data-emisor-id="emisor.id"
+                                t-on-click="() => this.arcaSelect(emisor)">
+                                <i class="fa fa-file-text-o me-1"/>
+                                <span class="arca-emisor-name" t-esc="emisor.name"/>
+                                <small class="d-block opacity-75" t-esc="arcaCuit(emisor)"/>
+                            </button>
+                        </t>
+                        <button t-if="pos.config.arca_permitir_sin_factura"
+                            class="button btn btn-lg flex-fill lh-sm py-2 arca-sin-factura"
+                            t-att-class="arcaIsSelected(false) ? 'btn-primary active' : 'btn-secondary'"
+                            t-on-click="() => this.arcaSelect(false)">
+                            <i class="fa fa-ban me-1"/>
+                            Sin factura
+                        </button>
+                    </div>
+                </t>
+            </div>
+        </xpath>
+    </t>
+</templates>

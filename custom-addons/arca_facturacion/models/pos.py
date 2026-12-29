@@ -16,6 +16,20 @@ class PosConfig(models.Model):
     arca_permitir_sin_factura = fields.Boolean(
         string="Permitir ventas sin factura ARCA", default=True
     )
+    arca_monto_identificacion_cf = fields.Float(
+        string="Tope consumidor final (global)",
+        compute="_compute_arca_monto_identificacion_cf",
+    )
+
+    def _compute_arca_monto_identificacion_cf(self):
+        value = float(
+            self.env["ir.config_parameter"]
+            .sudo()
+            .get_param("arca_facturacion.monto_identificacion_cf", "0")
+            or 0
+        )
+        for config in self:
+            config.arca_monto_identificacion_cf = value
 
     @api.constrains("arca_emisor_ids", "arca_emisor_default_id", "company_id")
     def _check_arca_emisor(self):
@@ -38,7 +52,12 @@ class PosConfig(models.Model):
         fields_to_load = super()._load_pos_data_fields(config)
         return (
             fields_to_load
-            + ["arca_emisor_ids", "arca_emisor_default_id", "arca_permitir_sin_factura"]
+            + [
+                "arca_emisor_ids",
+                "arca_emisor_default_id",
+                "arca_permitir_sin_factura",
+                "arca_monto_identificacion_cf",
+            ]
             if fields_to_load
             else fields_to_load
         )
@@ -58,7 +77,8 @@ class ResConfigSettings(models.TransientModel):
 
 
 class ArcaEmisor(models.Model):
-    _inherit = "arca.emisor"
+    _name = "arca.emisor"
+    _inherit = ["arca.emisor", "pos.load.mixin"]
 
     @api.model
     def _load_pos_data_fields(self, config):
@@ -73,6 +93,7 @@ class ArcaEmisor(models.Model):
             "ingresos_brutos",
             "inicio_actividades",
             "punto_venta",
+            "monto_identificacion_cf",
         ]
 
     @api.model
@@ -226,7 +247,10 @@ class PosOrder(models.Model):
             if not emisor:
                 return False
         self.arca_emisor_id = emisor
-        return Comprobante.create(Comprobante._prepare_from_pos_order(self, emisor))
+        # Values are computed server-side from the order: create as superuser
+        # so cashiers don't need write access to fiscal records.
+        Comprobante = Comprobante.sudo()
+        return Comprobante.create(Comprobante._prepare_from_pos_order(self.sudo(), emisor.sudo()))
 
     # ------------------------------------------------------------------
     # Receipt data
