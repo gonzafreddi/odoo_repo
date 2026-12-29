@@ -1,12 +1,207 @@
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
- <record id="view_arca_emisor_list" model="ir.ui.view"><field name="name">arca.emisor.list</field><field name="model">arca.emisor</field><field name="arch" type="xml"><list><field name="name"/><field name="razon_social"/><field name="cuit"/><field name="punto_venta"/><field name="ambiente"/><field name="company_id"/><field name="active"/></list></field></record>
- <record id="view_arca_emisor_form" model="ir.ui.view"><field name="name">arca.emisor.form</field><field name="model">arca.emisor</field><field name="arch" type="xml"><form><header><button name="action_probar_conexion" type="object" string="Probar conexión" class="btn-primary"/><button name="action_consultar_ultimo" type="object" string="Consultar último número"/><field name="active" widget="boolean_toggle"/></header><sheet><group><group><field name="name"/><field name="razon_social"/><field name="cuit"/><field name="condicion_iva"/><field name="punto_venta"/><field name="company_id"/></group><group><field name="ambiente"/><field name="alicuota_iva_default"/><field name="monto_identificacion_cf"/><field name="color"/><field name="logo" widget="image"/></group></group><notebook><page string="Datos fiscales"><group><field name="ingresos_brutos"/><field name="inicio_actividades"/><field name="domicilio_comercial"/></group></page><page string="Certificados"><group><field name="certificado" filename="certificado_filename"/><field name="certificado_filename"/><field name="clave_privada" filename="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/><field name="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/><field name="token" groups="arca_facturacion.group_arca_manager"/><field name="sign" groups="arca_facturacion.group_arca_manager"/><field name="token_expira" groups="arca_facturacion.group_arca_manager"/></group></page></notebook></sheet></form></field></record>
- <record id="view_arca_comprobante_list" model="ir.ui.view"><field name="name">arca.comprobante.list</field><field name="model">arca.comprobante</field><field name="arch" type="xml"><list decoration-success="state == 'autorizado'" decoration-danger="state == 'error'"><field name="name"/><field name="fecha"/><field name="emisor_id"/><field name="origen"/><field name="tipo_comprobante"/><field name="importe_total"/><field name="cae"/><field name="state" widget="badge"/><field name="company_id"/></list></field></record>
- <record id="view_arca_comprobante_search" model="ir.ui.view"><field name="name">arca.comprobante.search</field><field name="model">arca.comprobante</field><field name="arch" type="xml"><search><field name="name"/><field name="emisor_id"/><field name="fecha"/><filter name="pos" string="POS" domain="[('origen','=','pos')]"/><filter name="web" string="Web" domain="[('origen','=','web')]"/><filter name="error" string="Error" domain="[('state','=','error')]"/><group><filter name="group_emisor" string="Emisor" context="{'group_by':'emisor_id'}"/><filter name="group_origen" string="Origen" context="{'group_by':'origen'}"/></group></search></field></record>
- <record id="view_arca_comprobante_form" model="ir.ui.view"><field name="name">arca.comprobante.form</field><field name="model">arca.comprobante</field><field name="arch" type="xml"><form><header><button name="action_autorizar" type="object" string="Autorizar" class="btn-primary" invisible="state not in ('borrador','error','en_cola')"/><button name="action_reintentar" type="object" string="Reintentar" invisible="state != 'error'"/><button name="action_imprimir" type="object" string="Imprimir"/><field name="state" widget="statusbar" statusbar_visible="borrador,en_cola,autorizado,error"/></header><sheet><div class="oe_title"><h1><field name="name"/></h1></div><group><group><field name="emisor_id"/><field name="company_id"/><field name="origen"/><field name="pos_order_id"/><field name="sale_order_id"/><field name="partner_id"/></group><group><field name="tipo_comprobante"/><field name="punto_venta"/><field name="numero"/><field name="fecha"/><field name="doc_tipo"/><field name="doc_nro"/><field name="condicion_iva_receptor"/></group></group><group><field name="importe_total"/><field name="importe_neto"/><field name="importe_iva"/><field name="cae"/><field name="cae_vencimiento"/><field name="error_message"/></group><notebook><page string="Líneas"><field name="line_ids"><list editable="bottom"><field name="product_id"/><field name="descripcion"/><field name="cantidad"/><field name="precio_unitario"/><field name="subtotal"/><field name="alicuota_code"/><field name="neto"/><field name="iva"/></list></field></page><page string="IVA"><field name="iva_line_ids"><list editable="bottom"><field name="alicuota_code"/><field name="base"/><field name="importe"/></list></field></page><page string="Datos técnicos" groups="arca_facturacion.group_arca_manager"><field name="intentos"/><field name="lote"/><field name="request_xml"/><field name="response_xml"/><field name="qr_url"/><field name="qr_image" widget="image"/></page></notebook></sheet></form></field></record>
- <record id="action_arca_comprobantes" model="ir.actions.act_window"><field name="name">Comprobantes</field><field name="res_model">arca.comprobante</field><field name="view_mode">list,form</field><field name="search_view_id" ref="view_arca_comprobante_search"/></record>
- <record id="action_arca_emisores" model="ir.actions.act_window"><field name="name">Emisores</field><field name="res_model">arca.emisor</field><field name="view_mode">list,form</field></record>
- <menuitem id="menu_arca_root" name="Facturación ARCA" sequence="30" groups="arca_facturacion.group_arca_user" web_icon="arca_facturacion,static/description/icon.png"/>
- <menuitem id="menu_arca_comprobantes" name="Comprobantes" parent="menu_arca_root" action="action_arca_comprobantes" sequence="10" groups="arca_facturacion.group_arca_user"/>
- <menuitem id="menu_arca_emisores" name="Emisores" parent="menu_arca_root" action="action_arca_emisores" sequence="20" groups="arca_facturacion.group_arca_manager"/>
+  <record id="view_arca_emisor_list" model="ir.ui.view">
+    <field name="name">arca.emisor.list</field>
+    <field name="model">arca.emisor</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="razon_social"/>
+        <field name="cuit"/>
+        <field name="punto_venta"/>
+        <field name="ambiente"/>
+        <field name="company_id"/>
+        <field name="active"/>
+      </list>
+    </field>
+  </record>
+  <record id="view_arca_emisor_form" model="ir.ui.view">
+    <field name="name">arca.emisor.form</field>
+    <field name="model">arca.emisor</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_probar_conexion" type="object" string="Probar conexión" class="btn-primary"/>
+          <button name="action_consultar_ultimo" type="object" string="Consultar último número"/>
+          <field name="active" widget="boolean_toggle"/>
+        </header>
+        <sheet>
+          <group>
+            <group>
+              <field name="name"/>
+              <field name="razon_social"/>
+              <field name="cuit"/>
+              <field name="condicion_iva"/>
+              <field name="punto_venta"/>
+              <field name="company_id"/>
+            </group>
+            <group>
+              <field name="ambiente"/>
+              <field name="alicuota_iva_default"/>
+              <field name="monto_identificacion_cf"/>
+              <field name="color"/>
+              <field name="logo" widget="image"/>
+            </group>
+          </group>
+          <notebook>
+            <page string="Datos fiscales">
+              <group>
+                <field name="ingresos_brutos"/>
+                <field name="inicio_actividades"/>
+                <field name="domicilio_comercial"/>
+              </group>
+            </page>
+            <page string="Certificados">
+              <group>
+                <field name="certificado" filename="certificado_filename"/>
+                <field name="certificado_filename"/>
+                <field name="clave_privada" filename="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/>
+                <field name="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/>
+                <field name="token" groups="arca_facturacion.group_arca_manager"/>
+                <field name="sign" groups="arca_facturacion.group_arca_manager"/>
+                <field name="token_expira" groups="arca_facturacion.group_arca_manager"/>
+              </group>
+            </page>
+          </notebook>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="view_arca_comprobante_list" model="ir.ui.view">
+    <field name="name">arca.comprobante.list</field>
+    <field name="model">arca.comprobante</field>
+    <field name="arch" type="xml">
+      <list decoration-success="state == 'autorizado'" decoration-danger="state == 'error'">
+        <field name="name"/>
+        <field name="fecha"/>
+        <field name="emisor_id"/>
+        <field name="origen"/>
+        <field name="tipo_comprobante"/>
+        <field name="importe_total"/>
+        <field name="cae"/>
+        <field name="state" widget="badge"/>
+        <field name="company_id"/>
+      </list>
+    </field>
+  </record>
+  <record id="view_arca_comprobante_search" model="ir.ui.view">
+    <field name="name">arca.comprobante.search</field>
+    <field name="model">arca.comprobante</field>
+    <field name="arch" type="xml">
+      <search>
+        <field name="name"/>
+        <field name="emisor_id"/>
+        <field name="fecha"/>
+        <filter name="pos" string="POS" domain="[('origen','=','pos')]"/>
+        <filter name="web" string="Web" domain="[('origen','=','web')]"/>
+        <filter name="borrador" string="Borrador" domain="[('state','=','borrador')]"/>
+        <filter name="en_cola" string="Pendiente ARCA" domain="[('state','=','en_cola')]"/>
+        <filter name="autorizado" string="Autorizado" domain="[('state','=','autorizado')]"/>
+        <filter name="error" string="Error" domain="[('state','=','error')]"/>
+        <filter name="cancelado" string="Cancelado" domain="[('state','=','cancelado')]"/>
+        <group>
+          <filter name="group_emisor" string="Emisor" context="{'group_by':'emisor_id'}"/>
+          <filter name="group_origen" string="Origen" context="{'group_by':'origen'}"/>
+          <filter name="group_estado" string="Estado" context="{'group_by':'state'}"/>
+          <filter name="group_tipo" string="Tipo" context="{'group_by':'tipo_comprobante'}"/>
+        </group>
+      </search>
+    </field>
+  </record>
+  <record id="view_arca_comprobante_form" model="ir.ui.view">
+    <field name="name">arca.comprobante.form</field>
+    <field name="model">arca.comprobante</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_autorizar" type="object" string="Autorizar" class="btn-primary" invisible="state not in ('borrador','error','en_cola')"/>
+          <button name="action_reintentar" type="object" string="Reintentar" invisible="state != 'error'"/>
+          <button name="action_imprimir" type="object" string="Imprimir"/>
+          <field name="state" widget="statusbar" statusbar_visible="borrador,en_cola,autorizado,error"/>
+        </header>
+        <sheet>
+          <div class="oe_title">
+            <h1>
+              <field name="name"/>
+            </h1>
+          </div>
+          <group>
+            <group>
+              <field name="emisor_id"/>
+              <field name="company_id"/>
+              <field name="origen"/>
+              <field name="pos_order_id"/>
+              <field name="sale_order_id"/>
+              <field name="partner_id"/>
+            </group>
+            <group>
+              <field name="tipo_comprobante"/>
+              <field name="punto_venta"/>
+              <field name="numero"/>
+              <field name="fecha"/>
+              <field name="doc_tipo"/>
+              <field name="doc_nro"/>
+              <field name="condicion_iva_receptor"/>
+            </group>
+          </group>
+          <group>
+            <field name="importe_total"/>
+            <field name="importe_neto"/>
+            <field name="importe_iva"/>
+            <field name="cae"/>
+            <field name="cae_vencimiento"/>
+            <field name="error_message"/>
+          </group>
+          <notebook>
+            <page string="Líneas">
+              <field name="line_ids">
+                <list editable="bottom">
+                  <field name="product_id"/>
+                  <field name="descripcion"/>
+                  <field name="cantidad"/>
+                  <field name="precio_unitario"/>
+                  <field name="subtotal"/>
+                  <field name="alicuota_code"/>
+                  <field name="neto"/>
+                  <field name="iva"/>
+                </list>
+              </field>
+            </page>
+            <page string="IVA">
+              <field name="iva_line_ids">
+                <list editable="bottom">
+                  <field name="alicuota_code"/>
+                  <field name="base"/>
+                  <field name="importe"/>
+                </list>
+              </field>
+            </page>
+            <page string="Datos técnicos" groups="arca_facturacion.group_arca_manager">
+              <field name="intentos"/>
+              <field name="lote"/>
+              <field name="request_xml"/>
+              <field name="response_xml"/>
+              <field name="qr_url"/>
+              <field name="qr_image" widget="image"/>
+            </page>
+          </notebook>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="action_arca_comprobantes" model="ir.actions.act_window">
+    <field name="name">Comprobantes</field>
+    <field name="res_model">arca.comprobante</field>
+    <field name="view_mode">list,form</field>
+    <field name="search_view_id" ref="view_arca_comprobante_search"/>
+  </record>
+  <record id="action_arca_emisores" model="ir.actions.act_window">
+    <field name="name">Emisores</field>
+    <field name="res_model">arca.emisor</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="menu_arca_root" name="Facturación ARCA" sequence="30" groups="arca_facturacion.group_arca_user" web_icon="arca_facturacion,static/description/icon.png"/>
+  <menuitem id="menu_arca_comprobantes" name="Comprobantes" parent="menu_arca_root" action="action_arca_comprobantes" sequence="10" groups="arca_facturacion.group_arca_user"/>
+  <menuitem id="menu_arca_config" name="Configuración" parent="menu_arca_root" sequence="20" groups="arca_facturacion.group_arca_manager"/>
+  <menuitem id="menu_arca_emisores" name="Emisores" parent="menu_arca_config" action="action_arca_emisores" sequence="10" groups="arca_facturacion.group_arca_manager"/>
 </odoo>

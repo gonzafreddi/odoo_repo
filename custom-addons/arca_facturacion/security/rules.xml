@@ -1,7 +1,27 @@
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
- <record id="rule_emisor_company" model="ir.rule"><field name="name">Emisores por compañía</field><field name="model_id" ref="model_arca_emisor"/><field name="domain_force">[('company_id','in',company_ids)]</field><field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/></record>
- <record id="rule_comprobante_company" model="ir.rule"><field name="name">Comprobantes por compañía</field><field name="model_id" ref="model_arca_comprobante"/><field name="domain_force">[('company_id','in',company_ids)]</field><field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/></record>
- <record id="rule_iva_company" model="ir.rule"><field name="name">IVA por compañía</field><field name="model_id" ref="model_arca_comprobante_iva"/><field name="domain_force">[('comprobante_id.company_id','in',company_ids)]</field><field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/></record>
- <record id="rule_line_company" model="ir.rule"><field name="name">Líneas por compañía</field><field name="model_id" ref="model_arca_comprobante_line"/><field name="domain_force">[('comprobante_id.company_id','in',company_ids)]</field><field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/></record>
- <record id="rule_wizard_company" model="ir.rule"><field name="name">Asistente ARCA por compañía</field><field name="model_id" ref="model_arca_facturar_masivo_wizard"/><field name="domain_force">[('emisor_id.company_id','in',company_ids)]</field><field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/></record>
+  <record id="rule_emisor_company" model="ir.rule">
+    <field name="name">Emisores por compañía</field>
+    <field name="model_id" ref="model_arca_emisor"/>
+    <field name="domain_force">[('company_id','in',company_ids)]</field>
+    <field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/>
+  </record>
+  <record id="rule_comprobante_company" model="ir.rule">
+    <field name="name">Comprobantes por compañía</field>
+    <field name="model_id" ref="model_arca_comprobante"/>
+    <field name="domain_force">[('company_id','in',company_ids)]</field>
+    <field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/>
+  </record>
+  <record id="rule_iva_company" model="ir.rule">
+    <field name="name">IVA por compañía</field>
+    <field name="model_id" ref="model_arca_comprobante_iva"/>
+    <field name="domain_force">[('comprobante_id.company_id','in',company_ids)]</field>
+    <field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/>
+  </record>
+  <record id="rule_line_company" model="ir.rule">
+    <field name="name">Líneas por compañía</field>
+    <field name="model_id" ref="model_arca_comprobante_line"/>
+    <field name="domain_force">[('comprobante_id.company_id','in',company_ids)]</field>
+    <field name="groups" eval="[(4,ref('arca_facturacion.group_arca_user'))]"/>
+  </record>
 </odoo>

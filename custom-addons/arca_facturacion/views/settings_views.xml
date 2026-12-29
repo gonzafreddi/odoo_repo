@@ -1,3 +1,23 @@
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
- <record id="view_res_config_settings_arca" model="ir.ui.view"><field name="name">res.config.settings.form.arca</field><field name="model">res.config.settings</field><field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/><field name="arch" type="xml"><xpath expr="//div[hasclass('pos_config_content')]" position="inside"><block title="Facturación electrónica ARCA" invisible="not pos_config_id"><setting string="Emisores disponibles"><field name="arca_emisor_ids" widget="many2many_tags"/></setting><setting string="Emisor predeterminado"><field name="arca_emisor_default_id" domain="[('id','in',arca_emisor_ids)]"/></setting><setting string="Permitir ventas sin factura"><field name="arca_permitir_sin_factura"/></setting></block></xpath></field></record>
+  <record id="view_res_config_settings_arca" model="ir.ui.view">
+    <field name="name">res.config.settings.form.arca</field>
+    <field name="model">res.config.settings</field>
+    <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//div[hasclass('pos_config_content')]" position="inside">
+        <block title="Facturación electrónica ARCA" invisible="not pos_config_id">
+          <setting string="Emisores disponibles">
+            <field name="arca_emisor_ids" widget="many2many_tags"/>
+          </setting>
+          <setting string="Emisor predeterminado">
+            <field name="arca_emisor_default_id" domain="[('id','in',arca_emisor_ids)]"/>
+          </setting>
+          <setting string="Permitir ventas sin factura">
+            <field name="arca_permitir_sin_factura"/>
+          </setting>
+        </block>
+      </xpath>
+    </field>
+  </record>
 </odoo>

@@ -1,5 +1,124 @@
+<?xml version='1.0' encoding='UTF-8'?>
 <odoo>
- <record id="view_partner_form_arca" model="ir.ui.view"><field name="name">res.partner.form.arca</field><field name="model">res.partner</field><field name="inherit_id" ref="base.view_partner_form"/><field name="arch" type="xml"><xpath expr="//notebook" position="inside"><page string="ARCA"><group><field name="arca_condicion_iva"/><field name="arca_doc_tipo"/></group></page></xpath></field></record>
- <record id="view_pos_order_form_arca" model="ir.ui.view"><field name="name">pos.order.form.arca</field><field name="model">pos.order</field><field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/><field name="arch" type="xml"><xpath expr="//sheet" position="inside"><group string="Facturación ARCA"><field name="arca_emisor_id"/><field name="arca_estado" widget="badge"/><field name="arca_comprobante_id" readonly="1"/><button name="%(action_arca_comprobantes)d" type="action" string="Comprobante ARCA" class="oe_link" context="{'search_default_pos_order_id':id}"/></group></xpath></field></record>
- <record id="view_sale_order_form_arca" model="ir.ui.view"><field name="name">sale.order.form.arca</field><field name="model">sale.order</field><field name="inherit_id" ref="sale.view_order_form"/><field name="arch" type="xml"><xpath expr="//sheet" position="inside"><group string="Facturación ARCA"><field name="arca_emisor_id"/><field name="arca_estado" widget="badge"/><field name="arca_comprobante_id" readonly="1"/></group></xpath></field></record>
+  <record id="view_partner_form_arca" model="ir.ui.view">
+    <field name="name">res.partner.form.arca</field>
+    <field name="model">res.partner</field>
+    <field name="inherit_id" ref="base.view_partner_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//notebook" position="inside">
+        <page string="ARCA">
+          <group>
+            <field name="arca_condicion_iva"/>
+            <field name="arca_doc_tipo"/>
+          </group>
+        </page>
+      </xpath>
+    </field>
+  </record>
+  <record id="view_pos_order_form_arca" model="ir.ui.view">
+    <field name="name">pos.order.form.arca</field>
+    <field name="model">pos.order</field>
+    <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//sheet" position="inside">
+        <group string="Facturación ARCA">
+          <field name="arca_emisor_id" readonly="arca_estado == 'facturado'"/>
+          <field name="arca_estado" widget="badge"/>
+        </group>
+      </xpath>
+      <xpath expr="//div[@name='button_box']" position="inside">
+        <button name="action_view_arca_comprobantes" type="object" class="oe_stat_button" icon="fa-file-text-o">
+          <field name="arca_comprobante_count" widget="statinfo" string="Comprobante ARCA"/>
+        </button>
+      </xpath>
+    </field>
+  </record>
+  <record id="view_sale_order_form_arca" model="ir.ui.view">
+    <field name="name">sale.order.form.arca</field>
+    <field name="model">sale.order</field>
+    <field name="inherit_id" ref="sale.view_order_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//sheet" position="inside">
+        <group string="Facturación ARCA">
+          <field name="arca_emisor_id" readonly="arca_estado == 'facturado'"/>
+          <field name="arca_estado" widget="badge"/>
+        </group>
+      </xpath>
+      <xpath expr="//div[@name='button_box']" position="inside">
+        <button name="action_view_arca_comprobantes" type="object" class="oe_stat_button" icon="fa-file-text-o">
+          <field name="arca_comprobante_count" widget="statinfo" string="Comprobante ARCA"/>
+        </button>
+      </xpath>
+    </field>
+  </record>
+  <record id="view_pos_order_list_arca" model="ir.ui.view">
+    <field name="name">pos.order.list.arca</field>
+    <field name="model">pos.order</field>
+    <field name="inherit_id" ref="point_of_sale.view_pos_order_tree"/>
+    <field name="arch" type="xml">
+      <xpath expr="//list/field[@name='state']" position="after">
+        <field name="arca_emisor_id" optional="show" readonly="arca_estado == 'facturado'"/>
+        <field name="arca_estado" widget="badge"/>
+      </xpath>
+    </field>
+  </record>
+  <record id="view_sale_order_list_arca" model="ir.ui.view">
+    <field name="name">sale.order.list.arca</field>
+    <field name="model">sale.order</field>
+    <field name="inherit_id" ref="sale.sale_order_tree"/>
+    <field name="arch" type="xml">
+      <xpath expr="//list/field[@name='state']" position="after">
+        <field name="arca_emisor_id" optional="show" readonly="arca_estado == 'facturado'"/>
+        <field name="arca_estado" widget="badge"/>
+      </xpath>
+    </field>
+  </record>
+  <record id="action_pos_arca_pendientes" model="ir.actions.act_window">
+    <field name="name">Ventas POS a facturar</field>
+    <field name="res_model">pos.order</field>
+    <field name="view_mode">list,form</field>
+    <field name="domain">[('state','in',('paid','done','invoiced')),('arca_estado','in',('no_facturar','pendiente','error')),('arca_refund_facturable','=',True)]</field>
+  </record>
+  <record id="action_sale_arca_pendientes" model="ir.actions.act_window">
+    <field name="name">Ventas web a facturar</field>
+    <field name="res_model">sale.order</field>
+    <field name="view_mode">list,form</field>
+    <field name="domain">[('state','=','sale'),('arca_estado','in',('no_facturar','pendiente','error'))]</field>
+  </record>
+  <menuitem id="menu_arca_pos_pendientes" name="Ventas POS a facturar" parent="menu_arca_root" action="action_pos_arca_pendientes" sequence="5" groups="arca_facturacion.group_arca_user"/>
+  <menuitem id="menu_arca_web_pendientes" name="Ventas web a facturar" parent="menu_arca_root" action="action_sale_arca_pendientes" sequence="6" groups="arca_facturacion.group_arca_user"/>
+  <record id="view_pos_order_search_arca" model="ir.ui.view">
+    <field name="name">pos.order.search.arca</field>
+    <field name="model">pos.order</field>
+    <field name="inherit_id" ref="point_of_sale.view_pos_order_filter"/>
+    <field name="arch" type="xml">
+      <xpath expr="//search" position="inside">
+        <filter name="arca_sin_factura" string="Sin factura" domain="[('arca_estado','=','no_facturar')]"/>
+        <filter name="arca_pendiente" string="Pendiente ARCA" domain="[('arca_estado','=','pendiente')]"/>
+        <filter name="arca_facturado" string="Facturado ARCA" domain="[('arca_estado','=','facturado')]"/>
+        <filter name="arca_error" string="Error ARCA" domain="[('arca_estado','=','error')]"/>
+        <field name="arca_emisor_id"/>
+        <group>
+          <filter name="arca_group_emisor" string="Emisor ARCA" context="{'group_by':'arca_emisor_id'}"/>
+        </group>
+      </xpath>
+    </field>
+  </record>
+  <record id="view_sale_order_search_arca" model="ir.ui.view">
+    <field name="name">sale.order.search.arca</field>
+    <field name="model">sale.order</field>
+    <field name="inherit_id" ref="sale.sale_order_view_search_inherit_sale"/>
+    <field name="arch" type="xml">
+      <xpath expr="//search" position="inside">
+        <filter name="arca_sin_factura" string="Sin factura" domain="[('arca_estado','=','no_facturar')]"/>
+        <filter name="arca_pendiente" string="Pendiente ARCA" domain="[('arca_estado','=','pendiente')]"/>
+        <filter name="arca_facturado" string="Facturado ARCA" domain="[('arca_estado','=','facturado')]"/>
+        <filter name="arca_error" string="Error ARCA" domain="[('arca_estado','=','error')]"/>
+        <field name="arca_emisor_id"/>
+        <group>
+          <filter name="arca_group_emisor" string="Emisor ARCA" context="{'group_by':'arca_emisor_id'}"/>
+        </group>
+      </xpath>
+    </field>
+  </record>
 </odoo>
