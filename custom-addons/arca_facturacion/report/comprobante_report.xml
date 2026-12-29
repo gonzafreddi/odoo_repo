@@ -1,20 +1,155 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <odoo>
-  <record id="action_report_comprobante" model="ir.actions.report">
-    <field name="name">Comprobante ARCA</field>
-    <field name="model">arca.comprobante</field>
-    <field name="report_type">qweb-pdf</field>
-    <field name="report_name">arca_facturacion.report_comprobante</field>
-    <field name="report_file">arca_facturacion.report_comprobante</field>
-    <field name="print_report_name">object.name</field>
-  </record>
-  <template id="report_comprobante">
-    <t t-call="web.html_container">
-      <t t-foreach="docs" t-as="o">
-        <t t-call="web.external_layout">
-          <div class="page"><t t-if="o.emisor_id.ambiente == 'simulado'"><div style="position:fixed;top:35%;left:10%;font-size:40px;color:#ddd;transform:rotate(-30deg)">SIMULADO – sin validez fiscal</div></t><div class="row"><div class="col-7"><h2 t-esc="o.emisor_id.razon_social or o.emisor_id.name"/><p>CUIT: <span t-esc="o.emisor_id.cuit"/> | IVA: <span t-esc="dict(o.emisor_id._fields['condicion_iva'].selection).get(o.emisor_id.condicion_iva)"/><br/>IIBB: <span t-esc="o.emisor_id.ingresos_brutos"/> | Inicio: <span t-esc="o.emisor_id.inicio_actividades"/><br/><span t-esc="o.emisor_id.domicilio_comercial"/></p></div><div class="col-2 text-center border"><h1 t-esc="{'1':'A','3':'A','6':'B','8':'B','11':'C','13':'C'}.get(o.tipo_comprobante,'C')"/><small t-esc="o.tipo_comprobante"/></div><div class="col-3"><h3 t-esc="o.name"/><p>Fecha: <span t-esc="o.fecha"/></p></div></div><hr/><h4>Receptor</h4><p t-esc="o.partner_id.display_name or 'Consumidor Final'"/>Documento: <span t-esc="o.doc_tipo"/><span t-esc="o.doc_nro"/><table class="table table-sm"><thead><tr><th>Descripción</th><th>Cant.</th><th>Precio unit.</th><th>Subtotal</th></tr></thead><tbody><tr t-foreach="o.line_ids" t-as="l"><td t-esc="l.descripcion"/><td t-esc="l.cantidad"/><td t-esc="l.precio_unitario"/><td t-esc="l.subtotal"/></tr></tbody></table><div class="text-end"><p t-if="o.tipo_comprobante not in ('11','12','13')">Neto: <span t-esc="o.importe_neto"/> | IVA: <span t-esc="o.importe_iva"/></p><h3>Total: <span t-esc="o.importe_total"/></h3></div><hr/><div class="row"><div class="col-8"><b>CAE:</b><span t-esc="o.cae"/><b>Vencimiento:</b><span t-esc="o.cae_vencimiento"/></div><div class="col-4"><img t-if="o.qr_image" t-att-src="image_data_uri(o.qr_image)" style="width:110px"/></div></div></div>
+    <record id="action_report_comprobante" model="ir.actions.report">
+        <field name="name">Comprobante ARCA</field>
+        <field name="model">arca.comprobante</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">arca_facturacion.report_comprobante</field>
+        <field name="report_file">arca_facturacion.report_comprobante</field>
+        <field name="print_report_name">object.name</field>
+        <field name="binding_model_id" ref="model_arca_comprobante"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <!-- basic_layout: the header is the EMISOR's data, not the Odoo company's
+         (one company can invoice with several CUITs). -->
+    <template id="report_comprobante_document">
+        <t t-set="emisor" t-value="o.emisor_id"/>
+        <t t-set="letra" t-value="o._arca_letra()"/>
+        <t t-set="discrimina" t-value="o.tipo_comprobante not in ('11', '12', '13')"/>
+        <div class="page" style="font-size: 12px;">
+            <div t-if="emisor.ambiente == 'simulado'"
+                 style="position: absolute; top: 300px; left: 60px; font-size: 48px; color: #e0e0e0; transform: rotate(-25deg); z-index: -1;">
+                SIMULADO – sin validez fiscal
+            </div>
+
+            <table class="table table-borderless mb-0" style="border: 1px solid #000;">
+                <tr>
+                    <td style="width: 45%; vertical-align: top;">
+                        <img t-if="emisor.logo" t-att-src="image_data_uri(emisor.logo)" style="max-height: 60px;"/>
+                        <h4 class="mb-1" t-esc="emisor.razon_social or emisor.name"/>
+                        <div t-if="emisor.domicilio_comercial" style="white-space: pre-line;" t-esc="emisor.domicilio_comercial"/>
+                        <div>
+                            Condición frente al IVA:
+                            <span t-esc="dict(emisor._fields['condicion_iva'].selection).get(emisor.condicion_iva)"/>
+                        </div>
+                    </td>
+                    <td class="text-center" style="width: 10%; vertical-align: top; border-left: 1px solid #000; border-right: 1px solid #000;">
+                        <div style="font-size: 40px; font-weight: bold; line-height: 1;" t-esc="letra"/>
+                        <div style="font-size: 10px;">Cód. <span t-esc="o.tipo_comprobante"/></div>
+                    </td>
+                    <td style="width: 45%; vertical-align: top;">
+                        <h4 class="mb-1" t-esc="dict(o._fields['tipo_comprobante'].selection).get(o.tipo_comprobante)"/>
+                        <div>
+                            <strong>Punto de venta:</strong> <span t-esc="'%05d' % o.punto_venta"/>
+                            <strong class="ms-2">Comp. Nro:</strong> <span t-esc="'%08d' % o.numero"/>
+                        </div>
+                        <div><strong>Fecha de emisión:</strong> <span t-field="o.fecha"/></div>
+                        <div><strong>CUIT:</strong> <span t-esc="emisor.cuit"/></div>
+                        <div t-if="emisor.ingresos_brutos"><strong>Ingresos Brutos:</strong> <span t-esc="emisor.ingresos_brutos"/></div>
+                        <div t-if="emisor.inicio_actividades">
+                            <strong>Inicio de actividades:</strong> <span t-field="emisor.inicio_actividades"/>
+                        </div>
+                    </td>
+                </tr>
+            </table>
+
+            <table class="table table-borderless mt-2" style="border: 1px solid #000;">
+                <tr>
+                    <td>
+                        <strong>Cliente:</strong>
+                        <span t-esc="o.partner_id.name or 'Consumidor final'"/>
+                    </td>
+                    <td>
+                        <t t-if="o.doc_tipo != '99'">
+                            <strong t-esc="dict(o._fields['doc_tipo'].selection).get(o.doc_tipo)"/>:
+                            <span t-esc="o.doc_nro"/>
+                        </t>
+                    </td>
+                    <td>
+                        <strong>Condición IVA:</strong>
+                        <span t-esc="dict(o._fields['condicion_iva_receptor'].selection).get(o.condicion_iva_receptor)"/>
+                    </td>
+                </tr>
+                <tr t-if="o.comprobante_asociado_id">
+                    <td colspan="3">
+                        <strong>Comprobante asociado:</strong>
+                        <span t-esc="o.comprobante_asociado_id.name"/>
+                        (<span t-field="o.comprobante_asociado_id.fecha"/>)
+                    </td>
+                </tr>
+            </table>
+
+            <table class="table table-sm mt-2">
+                <thead>
+                    <tr>
+                        <th>Descripción</th>
+                        <th class="text-end">Cantidad</th>
+                        <th class="text-end">Precio unit.</th>
+                        <th t-if="discrimina" class="text-end">IVA</th>
+                        <th class="text-end">Subtotal</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="o.line_ids" t-as="line">
+                        <td t-esc="line.descripcion"/>
+                        <td class="text-end" t-esc="'%g' % line.cantidad"/>
+                        <td class="text-end"><span t-field="line.precio_unitario"/></td>
+                        <td t-if="discrimina" class="text-end"
+                            t-esc="dict(line._fields['alicuota_code'].selection).get(line.alicuota_code)"/>
+                        <td class="text-end"><span t-field="line.subtotal"/></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="row">
+                <div class="col-6 offset-6">
+                    <table class="table table-sm">
+                        <t t-if="discrimina">
+                            <tr>
+                                <td>Neto gravado</td>
+                                <td class="text-end"><span t-field="o.importe_neto"/></td>
+                            </tr>
+                            <tr t-foreach="o.iva_line_ids" t-as="iva">
+                                <td>IVA <span t-esc="dict(iva._fields['alicuota_code'].selection).get(iva.alicuota_code)"/></td>
+                                <td class="text-end"><span t-field="iva.importe"/></td>
+                            </tr>
+                        </t>
+                        <tr class="fw-bold" style="font-size: 14px;">
+                            <td>Total</td>
+                            <td class="text-end"><span t-field="o.importe_total"/></td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <table class="table table-borderless mt-3" style="border-top: 1px solid #000;">
+                <tr>
+                    <td style="width: 130px;">
+                        <img t-if="o.qr_image" t-att-src="image_data_uri(o.qr_image)" style="width: 120px;"/>
+                    </td>
+                    <td style="vertical-align: middle;">
+                        <t t-if="o.state == 'autorizado'">
+                            <div><strong>CAE N°:</strong> <span t-esc="o.cae"/></div>
+                            <div><strong>Fecha de vto. de CAE:</strong> <span t-field="o.cae_vencimiento"/></div>
+                            <div class="mt-1" style="font-size: 10px;">Comprobante autorizado por ARCA.</div>
+                        </t>
+                        <t t-else="">
+                            <div class="fw-bold">Comprobante no autorizado (<span t-field="o.state"/>).</div>
+                        </t>
+                    </td>
+                </tr>
+            </table>
+        </div>
+    </template>
+
+    <template id="report_comprobante">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.basic_layout">
+                    <t t-call="arca_facturacion.report_comprobante_document"/>
+                </t>
+            </t>
         </t>
-      </t>
-    </t>
-  </template>
+    </template>
 </odoo>
