@@ -1,0 +1,10 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_arca_emisor_user,arca.emisor user,model_arca_emisor,arca_facturacion.group_arca_user,1,0,0,0
+access_arca_emisor_manager,arca.emisor manager,model_arca_emisor,arca_facturacion.group_arca_manager,1,1,1,1
+access_arca_comprobante_user,arca.comprobante user,model_arca_comprobante,arca_facturacion.group_arca_user,1,1,1,0
+access_arca_comprobante_manager,arca.comprobante manager,model_arca_comprobante,arca_facturacion.group_arca_manager,1,1,1,1
+access_arca_iva_user,arca.comprobante.iva user,model_arca_comprobante_iva,arca_facturacion.group_arca_user,1,0,0,0
+access_arca_iva_manager,arca.comprobante.iva manager,model_arca_comprobante_iva,arca_facturacion.group_arca_manager,1,1,1,1
+access_arca_line_user,arca.comprobante.line user,model_arca_comprobante_line,arca_facturacion.group_arca_user,1,0,0,0
+access_arca_line_manager,arca.comprobante.line manager,model_arca_comprobante_line,arca_facturacion.group_arca_manager,1,1,1,1
+access_arca_wizard_user,arca.facturar.masivo.wizard user,model_arca_facturar_masivo_wizard,arca_facturacion.group_arca_user,1,1,1,1
