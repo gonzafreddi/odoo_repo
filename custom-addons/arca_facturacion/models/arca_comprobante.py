@@ -31,12 +31,12 @@ class ArcaComprobante(models.Model):
     _description = "Comprobante fiscal ARCA"
     _order = "fecha desc, id desc"
     _check_company_auto = True
-    name = fields.Char(compute="_compute_name", store=True)
+    name = fields.Char(compute="_compute_name", store=True, string="Comprobante")
     emisor_id = fields.Many2one(
-        "arca.emisor", required=True, check_company=True, ondelete="restrict"
+        "arca.emisor", required=True, check_company=True, ondelete="restrict", string="Emisor"
     )
     company_id = fields.Many2one(
-        related="emisor_id.company_id", store=True, readonly=True
+        related="emisor_id.company_id", store=True, readonly=True, string="Compañía"
     )
     origen = fields.Selection(
         [
@@ -47,11 +47,11 @@ class ArcaComprobante(models.Model):
         required=True,
         default="pos",
     )
-    pos_order_id = fields.Many2one("pos.order", ondelete="restrict")
-    sale_order_id = fields.Many2one("sale.order", ondelete="restrict")
-    tipo_comprobante = fields.Selection(TIPOS, required=True)
-    punto_venta = fields.Integer(required=True)
-    numero = fields.Integer(default=0)
+    pos_order_id = fields.Many2one("pos.order", ondelete="restrict", string="Venta POS")
+    sale_order_id = fields.Many2one("sale.order", ondelete="restrict", string="Pedido web")
+    tipo_comprobante = fields.Selection(TIPOS, required=True, string="Tipo")
+    punto_venta = fields.Integer(required=True, string="Punto de venta")
+    numero = fields.Integer(default=0, string="Número")
     fecha = fields.Date(
         required=True, default=lambda self: self.env["arca.comprobante"]._arca_today()
     )
@@ -60,21 +60,21 @@ class ArcaComprobante(models.Model):
         default="1",
         required=True,
     )
-    partner_id = fields.Many2one("res.partner")
+    partner_id = fields.Many2one("res.partner", string="Cliente")
     doc_tipo = fields.Selection(
         [("80", "CUIT"), ("86", "CUIL"), ("96", "DNI"), ("99", "Sin identificar")],
-        default="99",
+        default="99", string="Tipo de documento",
     )
-    doc_nro = fields.Char()
-    condicion_iva_receptor = fields.Selection(RECEPTOR, default="5")
+    doc_nro = fields.Char(string="N.º de documento")
+    condicion_iva_receptor = fields.Selection(RECEPTOR, default="5", string="Condición de IVA del cliente")
     currency_id = fields.Many2one(
         "res.currency", required=True, default=lambda s: s.env.company.currency_id
     )
-    importe_total = fields.Monetary(currency_field="currency_id")
-    importe_neto = fields.Monetary(currency_field="currency_id")
-    importe_iva = fields.Monetary(currency_field="currency_id")
-    importe_no_gravado = fields.Monetary(currency_field="currency_id")
-    importe_exento = fields.Monetary(currency_field="currency_id")
+    importe_total = fields.Monetary(currency_field="currency_id", string="Total")
+    importe_neto = fields.Monetary(currency_field="currency_id", string="Neto")
+    importe_iva = fields.Monetary(currency_field="currency_id", string="IVA")
+    importe_no_gravado = fields.Monetary(currency_field="currency_id", string="No gravado")
+    importe_exento = fields.Monetary(currency_field="currency_id", string="Exento")
     # Credit notes subtract: these are the amounts to add up in reports.
     importe_firmado = fields.Monetary(
         "Facturado",
@@ -96,9 +96,9 @@ class ArcaComprobante(models.Model):
     )
     ambiente = fields.Selection(related="emisor_id.ambiente")
     iva_line_ids = fields.One2many("arca.comprobante.iva", "comprobante_id")
-    comprobante_asociado_id = fields.Many2one("arca.comprobante", ondelete="restrict")
-    cae = fields.Char()
-    cae_vencimiento = fields.Date()
+    comprobante_asociado_id = fields.Many2one("arca.comprobante", ondelete="restrict", string="Comprobante asociado")
+    cae = fields.Char(string="CAE")
+    cae_vencimiento = fields.Date(string="Vencimiento del CAE")
     state = fields.Selection(
         [
             ("borrador", "Borrador"),
@@ -109,9 +109,9 @@ class ArcaComprobante(models.Model):
         ],
         default="borrador",
         required=True,
-        index=True,
+        index=True, string="Estado",
     )
-    error_message = fields.Text()
+    error_message = fields.Text(string="Motivo del error")
     request_xml = fields.Text(groups="arca_facturacion.group_arca_manager")
     response_xml = fields.Text(groups="arca_facturacion.group_arca_manager")
     intentos = fields.Integer(default=0)
@@ -946,9 +946,9 @@ class ArcaComprobanteIva(models.Model):
     comprobante_id = fields.Many2one(
         "arca.comprobante", required=True, ondelete="cascade"
     )
-    alicuota_code = fields.Selection(IVA_CODES, required=True)
-    base = fields.Monetary(currency_field="currency_id")
-    importe = fields.Monetary(currency_field="currency_id")
+    alicuota_code = fields.Selection(IVA_CODES, required=True, string="Alícuota")
+    base = fields.Monetary(currency_field="currency_id", string="Base")
+    importe = fields.Monetary(currency_field="currency_id", string="Importe")
     currency_id = fields.Many2one(related="comprobante_id.currency_id")
 
 
@@ -959,12 +959,12 @@ class ArcaComprobanteLine(models.Model):
     comprobante_id = fields.Many2one(
         "arca.comprobante", required=True, ondelete="cascade"
     )
-    product_id = fields.Many2one("product.product")
-    descripcion = fields.Char(required=True)
-    cantidad = fields.Float()
-    precio_unitario = fields.Monetary(currency_field="currency_id")
-    subtotal = fields.Monetary(currency_field="currency_id")
-    alicuota_code = fields.Selection(IVA_CODES)
-    neto = fields.Monetary(currency_field="currency_id")
-    iva = fields.Monetary(currency_field="currency_id")
+    product_id = fields.Many2one("product.product", string="Producto")
+    descripcion = fields.Char(required=True, string="Descripción")
+    cantidad = fields.Float(string="Cantidad")
+    precio_unitario = fields.Monetary(currency_field="currency_id", string="Precio unitario")
+    subtotal = fields.Monetary(currency_field="currency_id", string="Subtotal")
+    alicuota_code = fields.Selection(IVA_CODES, string="Alícuota")
+    neto = fields.Monetary(currency_field="currency_id", string="Neto")
+    iva = fields.Monetary(currency_field="currency_id", string="IVA")
     currency_id = fields.Many2one(related="comprobante_id.currency_id")

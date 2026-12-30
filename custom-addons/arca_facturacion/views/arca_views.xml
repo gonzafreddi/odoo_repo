@@ -161,11 +161,12 @@
           <group>
             <group>
               <field name="emisor_id"/>
-              <field name="company_id"/>
+              <field name="company_id" groups="base.group_multi_company"/>
+              <field name="currency_id" invisible="1"/>
               <field name="origen"/>
-              <field name="pos_order_id"/>
-              <field name="sale_order_id"/>
-              <field name="partner_id"/>
+              <field name="pos_order_id" invisible="not pos_order_id"/>
+              <field name="sale_order_id" invisible="not sale_order_id"/>
+              <field name="partner_id" invisible="not partner_id"/>
             </group>
             <group>
               <field name="tipo_comprobante"/>
@@ -173,7 +174,7 @@
               <field name="numero"/>
               <field name="fecha"/>
               <field name="doc_tipo"/>
-              <field name="doc_nro"/>
+              <field name="doc_nro" invisible="doc_tipo == '99'"/>
               <field name="condicion_iva_receptor"/>
             </group>
           </group>
@@ -181,13 +182,14 @@
             <field name="importe_total"/>
             <field name="importe_neto"/>
             <field name="importe_iva"/>
-            <field name="cae"/>
-            <field name="cae_vencimiento"/>
-            <field name="error_message"/>
+            <field name="cae" invisible="not cae"/>
+            <field name="cae_vencimiento" invisible="not cae_vencimiento"/>
+            <field name="error_message" invisible="not error_message"/>
           </group>
           <notebook>
             <page string="Líneas">
-              <field name="line_ids">
+              <div class="text-muted" invisible="origen != 'arca'">Se trajo de ARCA, que no informa el detalle de productos ni el nombre del cliente.</div>
+              <field name="line_ids" readonly="state == 'autorizado'" invisible="origen == 'arca'">
                 <list editable="bottom">
                   <field name="product_id"/>
                   <field name="descripcion"/>
@@ -201,7 +203,7 @@
               </field>
             </page>
             <page string="IVA">
-              <field name="iva_line_ids">
+              <field name="iva_line_ids" readonly="state == 'autorizado'">
                 <list editable="bottom">
                   <field name="alicuota_code"/>
                   <field name="base"/>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+  <t t-name="arca_facturacion.Panel">
+    <div class="o_action o_arca_panel">
+      <Layout display="{ controlPanel: {} }">
+        <t t-set-slot="layout-buttons">
+          <button class="btn btn-secondary" t-on-click="abrirDetalle">
+            <i class="fa fa-table me-1"/>Detalle y Excel
+          </button>
+        </t>
+        <div class="o_arca_body p-3 mx-auto">
+
+          <!-- Filters: one row, above everything they affect -->
+          <div class="o_arca_filters d-flex flex-wrap align-items-center gap-2 mb-3">
+            <div class="btn-group flex-wrap" role="group" aria-label="Período">
+              <button t-foreach="periodos" t-as="p" t-key="p.id" class="btn"
+                      t-att-class="state.filtros.periodo === p.id ? 'btn-primary' : 'btn-secondary'"
+                      t-att-aria-pressed="state.filtros.periodo === p.id"
+                      t-on-click="() => this.elegirPeriodo(p.id)" t-esc="p.label"/>
+            </div>
+            <div class="d-flex align-items-center gap-1">
+              <input type="date" class="form-control o_arca_date" aria-label="Desde" t-att-value="state.filtros.desde"
+                     t-on-change="(ev) => this.cambiarFecha('desde', ev.target.value)"/>
+              <span class="text-muted">a</span>
+              <input type="date" class="form-control o_arca_date" aria-label="Hasta" t-att-value="state.filtros.hasta"
+                     t-on-change="(ev) => this.cambiarFecha('hasta', ev.target.value)"/>
+            </div>
+            <select class="form-select w-auto o_arca_origen" aria-label="Origen" t-on-change="(ev) => this.filtrar({ origen: ev.target.value })">
+              <option value="" t-att-selected="!state.filtros.origen">Todos los orígenes</option>
+              <option t-foreach="origenes" t-as="o" t-key="o.id" t-att-value="o.id"
+                      t-att-selected="state.filtros.origen === o.id" t-esc="o.label"/>
+            </select>
+            <select class="form-select w-auto" aria-label="Tipo" t-on-change="(ev) => this.filtrar({ clase: ev.target.value })">
+              <option value="" t-att-selected="!state.filtros.clase">Facturas y notas de crédito</option>
+              <option value="facturas" t-att-selected="state.filtros.clase === 'facturas'">Sin notas de crédito</option>
+              <option value="nc" t-att-selected="state.filtros.clase === 'nc'">Solo notas de crédito</option>
+            </select>
+            <div class="o_arca_search position-relative flex-grow-1">
+              <i class="fa fa-search position-absolute text-muted"/>
+              <input type="search" class="form-control" placeholder="Número, cliente, CAE o pedido" aria-label="Buscar"
+                     t-att-value="state.filtros.buscar" t-on-input="(ev) => this.buscarDebounced(ev.target.value)"/>
+            </div>
+            <button t-if="hayFiltros" class="btn btn-link" t-on-click="limpiar">Limpiar filtros</button>
+          </div>
+
+          <div t-if="state.datos" t-att-class="{ 'opacity-50': state.cargando }">
+            <!-- One card per emisor -->
+            <div class="o_arca_cards mb-3">
+              <div t-foreach="state.datos.cards" t-as="card" t-key="card.id"
+                   class="o_arca_card card" t-att-class="{ o_arca_selected: state.filtros.emisor_id === card.id }">
+                <button class="o_arca_card_main btn text-start p-3 d-flex flex-column"
+                        t-att-aria-pressed="state.filtros.emisor_id === card.id"
+                        t-on-click="() => this.elegirEmisor(card.id)">
+                  <span class="d-flex w-100 align-items-start gap-2">
+                    <span class="fw-bold text-truncate flex-grow-1" t-esc="card.name"/>
+                    <span t-if="card.ambiente !== 'produccion'" class="badge text-bg-secondary">Prueba</span>
+                  </span>
+                  <span class="text-muted small">CUIT <t t-esc="cuit(card.cuit)"/> · PV <t t-esc="card.punto_venta"/></span>
+                  <span class="o_arca_amount mt-2" t-esc="plata(card.total)"/>
+                  <t t-set="cambio" t-value="variacion(card)"/>
+                  <span class="small text-muted" t-att-title="textoPrevio">
+                    <t t-if="cambio">
+                      <i t-attf-class="fa {{cambio.icon}} me-1"/><t t-esc="cambio.text"/> vs. período anterior
+                    </t>
+                    <t t-else="">Sin facturación en el período anterior</t>
+                  </span>
+                  <span class="mt-2">
+                    <t t-esc="card.facturas"/> <t t-esc="card.facturas === 1 ? 'factura' : 'facturas'"/>
+                    <t t-if="card.nc"> · <t t-esc="card.nc"/> <t t-esc="card.nc === 1 ? 'nota de crédito' : 'notas de crédito'"/></t>
+                  </span>
+                  <span t-foreach="origenesCard(card)" t-as="o" t-key="o.id" class="d-flex w-100 justify-content-between small text-muted">
+                    <span t-esc="o.label"/><span t-esc="plata(o.total)"/>
+                  </span>
+                </button>
+                <button t-if="card.problemas" class="btn btn-link text-start px-3 pt-0 pb-3" t-on-click="() => this.abrirProblemas(card)">
+                  <i class="fa fa-exclamation-triangle text-warning me-1"/><t t-esc="card.problemas"/> sin autorizar: revisar
+                </button>
+              </div>
+            </div>
+            <div t-if="!state.datos.cards.length" class="alert alert-info">Todavía no hay emisores cargados.</div>
+
+            <!-- Total and evolution -->
+            <div class="card p-3 mb-3">
+              <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+                <div>
+                  <div class="text-muted">
+                    <t t-if="emisorElegido" t-esc="emisorElegido.name"/><t t-else="">Todos los emisores</t>
+                    · <t t-esc="textoPeriodo"/>
+                  </div>
+                  <div class="o_arca_amount o_arca_total" t-esc="plata(state.datos.total)"/>
+                </div>
+              </div>
+              <t t-set="g" t-value="grafico"/>
+              <t t-if="g">
+                <div class="small fw-bold mb-3" t-esc="g.title"/>
+                <div class="o_arca_chart" role="img" t-att-aria-label="g.title + ', ' + textoPeriodo">
+                  <div class="o_arca_plot">
+                    <div t-foreach="g.lines" t-as="line" t-key="line.value" class="o_arca_gridline"
+                         t-att-class="{ o_arca_zero: line.zero }" t-att-style="line.style"><span t-esc="line.label"/></div>
+                    <div class="o_arca_bars">
+                      <div t-foreach="g.bars" t-as="bar" t-key="bar.key" class="o_arca_slot">
+                        <div t-if="bar.total" class="o_arca_bar" t-att-class="{ o_arca_negative: bar.negative }" t-att-style="bar.style"/>
+                        <div class="o_arca_tip" t-attf-class="o_arca_tip_{{bar.edge}}">
+                          <strong t-esc="plata(bar.total)"/><br/><t t-esc="bar.title"/>
+                        </div>
+                        <span class="o_arca_tick" t-esc="bar.label"/>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </t>
+              <div t-else="" class="text-muted py-4 text-center">No hay facturación con estos filtros.</div>
+            </div>
+
+            <!-- Comprobantes -->
+            <div t-if="state.datos.cantidad" class="card">
+              <div class="d-flex justify-content-between align-items-center p-3 pb-2">
+                <span class="fw-bold">Comprobantes (<t t-esc="state.datos.cantidad"/>)</span>
+                <Pager t-props="pager"/>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 o_arca_table">
+                  <thead>
+                    <tr>
+                      <th><button class="btn btn-link p-0" t-on-click="() => this.ordenar('fecha')">Fecha <i t-attf-class="fa {{iconoOrden('fecha')}}"/></button></th>
+                      <th><button class="btn btn-link p-0" t-on-click="() => this.ordenar('name')">Comprobante <i t-attf-class="fa {{iconoOrden('name')}}"/></button></th>
+                      <th>Emisor</th>
+                      <th>Cliente</th>
+                      <th>Origen</th>
+                      <th class="text-end"><button class="btn btn-link p-0" t-on-click="() => this.ordenar('importe')">Importe <i t-attf-class="fa {{iconoOrden('importe')}}"/></button></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr t-foreach="state.datos.filas" t-as="fila" t-key="fila.id" class="cursor-pointer" t-on-click="() => this.abrir(fila.id)">
+                      <td class="text-nowrap" t-esc="fecha(fila.fecha)"/>
+                      <td class="text-nowrap">
+                        <a href="#" class="fw-bold" t-on-click.prevent.stop="() => this.abrir(fila.id)" t-esc="fila.name"/>
+                        <div class="small text-muted" t-esc="fila.tipo"/>
+                      </td>
+                      <td t-esc="fila.emisor"/>
+                      <td><t t-if="fila.cliente" t-esc="fila.cliente"/><span t-else="" class="text-muted">Sin identificar</span></td>
+                      <td><t t-esc="origen(fila.origen)"/><div t-if="fila.pedido" class="small text-muted" t-esc="fila.pedido"/></td>
+                      <td class="text-end text-nowrap o_arca_num" t-esc="plata(fila.importe)"/>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Layout>
+    </div>
+  </t>
+</templates>

@@ -1,0 +1,72 @@
+.o_arca_panel {
+    --arca-series: #257de0;
+
+    .o_arca_body { max-width: 1320px; }
+    .o_arca_date { width: 9.5rem; }
+    .o_arca_search {
+        min-width: 14rem;
+        .fa { left: .75rem; top: 50%; transform: translateY(-50%); }
+        input { padding-left: 2.2rem; }
+    }
+
+    .o_arca_cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(unquote("min(100%, 17.5rem)"), 1fr));
+        gap: 1rem;
+    }
+    .o_arca_card {
+        &:hover { border-color: var(--arca-series); }
+        &.o_arca_selected {
+            border-color: var(--arca-series);
+            box-shadow: 0 0 0 1px var(--arca-series);
+        }
+    }
+    .o_arca_card_main { flex: 1; font-weight: normal; white-space: normal; min-width: 0; }
+    .o_arca_amount { font-size: 1.6rem; font-weight: 600; line-height: 1.2; }
+    .o_arca_total { font-size: 2rem; }
+    .o_arca_num { font-variant-numeric: tabular-nums; }
+
+    .o_arca_chart { padding: 0 0 1.75rem 3.75rem; }
+    .o_arca_plot { position: relative; height: 200px; }
+    .o_arca_gridline {
+        position: absolute; left: 0; right: 0;
+        border-top: 1px solid var(--border-color, #dee2e6);
+        opacity: .7;
+        &.o_arca_zero { opacity: 1; border-top-color: currentColor; }
+        span {
+            position: absolute; right: 100%; padding-right: .5rem;
+            transform: translateY(-50%); font-size: .75rem; white-space: nowrap;
+        }
+    }
+    .o_arca_bars { position: absolute; inset: 0; display: flex; }
+    .o_arca_slot {
+        position: relative; flex: 1 1 0; min-width: 0;
+        &:hover {
+            background: rgba(128, 128, 128, .12);
+            .o_arca_tip { display: block; }
+        }
+    }
+    .o_arca_bar {
+        position: absolute; left: 50%; transform: translateX(-50%);
+        width: calc(100% - 2px); max-width: 24px; min-height: 2px;
+        background: var(--arca-series);
+        border-radius: 4px 4px 0 0;
+        &.o_arca_negative { border-radius: 0 0 4px 4px; }
+    }
+    .o_arca_tick {
+        position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+        padding-top: .4rem; font-size: .75rem; white-space: nowrap;
+    }
+    .o_arca_tip {
+        display: none; position: absolute; z-index: 2; bottom: 100%; left: 50%;
+        transform: translateX(-50%); padding: .4rem .6rem; white-space: nowrap;
+        font-size: .8rem; pointer-events: none; border-radius: .25rem;
+        background: #212529; color: #fff;
+        &.o_arca_tip_start { left: 0; transform: none; }
+        &.o_arca_tip_end { left: auto; right: 0; transform: none; }
+    }
+    .o_arca_table {
+        th, td { padding: .6rem 1rem; }
+        th .btn { font-weight: inherit; color: inherit; }
+    }
+}

@@ -1,6 +1,6 @@
 {
     "name": "ARCA – Facturación Electrónica",
-    "version": "19.0.1.1.0",
+    "version": "19.0.1.2.0",
     "category": "Accounting/Localizations",
     "license": "LGPL-3",
     "author": "Community",
@@ -21,6 +21,14 @@
     "assets": {
         "point_of_sale._assets_pos": [
             "arca_facturacion/static/src/**/*",
+            ("remove", "arca_facturacion/static/src/backend/**/*"),
+        ],
+        "web.assets_backend": [
+            "arca_facturacion/static/src/backend/**/*",
+            ("remove", "arca_facturacion/static/src/backend/**/*.dark.scss"),
+        ],
+        "web.assets_web_dark": [
+            "arca_facturacion/static/src/backend/**/*.dark.scss",
         ],
         "web.assets_tests": [
             "arca_facturacion/static/tests/tours/**/*",

@@ -21,9 +21,9 @@ class ArcaEmisor(models.Model):
     _name = "arca.emisor"
     _description = "Emisor ARCA"
     _check_company_auto = True
-    name = fields.Char(required=True)
-    razon_social = fields.Char()
-    cuit = fields.Char(required=True, size=11)
+    name = fields.Char(required=True, string="Nombre")
+    razon_social = fields.Char(string="Razón social")
+    cuit = fields.Char(required=True, size=11, string="CUIT")
     condicion_iva = fields.Selection(
         [
             ("monotributo", "Monotributo"),
@@ -31,12 +31,12 @@ class ArcaEmisor(models.Model):
             ("exento", "IVA Exento"),
         ],
         required=True,
-        default="responsable_inscripto",
+        default="responsable_inscripto", string="Condición frente al IVA",
     )
-    ingresos_brutos = fields.Char()
-    inicio_actividades = fields.Date()
-    domicilio_comercial = fields.Text()
-    punto_venta = fields.Integer(required=True)
+    ingresos_brutos = fields.Char(string="Ingresos Brutos")
+    inicio_actividades = fields.Date(string="Inicio de actividades")
+    domicilio_comercial = fields.Text(string="Domicilio comercial")
+    punto_venta = fields.Integer(required=True, string="Punto de venta")
     ambiente = fields.Selection(
         [
             ("simulado", "Simulado (sin ARCA, CAE falso)"),
@@ -44,14 +44,14 @@ class ArcaEmisor(models.Model):
             ("produccion", "Producción"),
         ],
         default="simulado",
-        required=True,
+        required=True, string="Ambiente",
     )
     certificado = fields.Binary(
-        attachment=True, copy=False, groups="arca_facturacion.group_arca_manager"
+        attachment=True, copy=False, groups="arca_facturacion.group_arca_manager", string="Certificado"
     )
     certificado_filename = fields.Char(groups="arca_facturacion.group_arca_manager")
     clave_privada = fields.Binary(
-        attachment=True, copy=False, groups="arca_facturacion.group_arca_manager"
+        attachment=True, copy=False, groups="arca_facturacion.group_arca_manager", string="Clave privada"
     )
     clave_privada_filename = fields.Char(groups="arca_facturacion.group_arca_manager")
     csr = fields.Binary(
@@ -87,16 +87,16 @@ class ArcaEmisor(models.Model):
         compute="_compute_certificado_info",
         groups="arca_facturacion.group_arca_manager",
     )
-    alicuota_iva_default = fields.Selection(IVA_CODES, default="5", required=True)
+    alicuota_iva_default = fields.Selection(IVA_CODES, default="5", required=True, string="Alícuota de IVA por defecto")
     monto_identificacion_cf = fields.Monetary(
-        default=0, help="Si es 0 se utiliza arca_facturacion.monto_identificacion_cf."
+        default=0, help="Si es 0 se utiliza arca_facturacion.monto_identificacion_cf.", string="Identificar al cliente desde"
     )
-    active = fields.Boolean(default=True)
+    active = fields.Boolean(default=True, string="Activo")
     company_id = fields.Many2one(
-        "res.company", required=True, default=lambda s: s.env.company
+        "res.company", required=True, default=lambda s: s.env.company, string="Compañía"
     )
     currency_id = fields.Many2one(related="company_id.currency_id", readonly=True)
-    logo = fields.Image()
+    logo = fields.Image(string="Logo")
     token = fields.Char(readonly=True, copy=False, groups="arca_facturacion.group_arca_manager")
     sign = fields.Char(readonly=True, copy=False, groups="arca_facturacion.group_arca_manager")
     token_expira = fields.Datetime(

@@ -7,8 +7,9 @@
     <field name="arch" type="xml">
       <xpath expr="//div[hasclass('pos_config_content')]" position="inside">
         <block title="Facturación electrónica ARCA" invisible="not pos_config_id">
-          <setting string="Emisores disponibles">
-            <field name="arca_emisor_ids" widget="many2many_tags"/>
+          <setting string="Emisores disponibles" help="Haga clic en un emisor para editarlo.">
+            <field name="arca_emisor_ids" widget="many2many_tags" options="{'edit_tags': True}"/>
+            <button name="%(arca_facturacion.action_arca_emisores)d" type="action" string="Administrar emisores" icon="oi-arrow-right" class="btn-link px-0" groups="arca_facturacion.group_arca_manager"/>
           </setting>
           <setting string="Emisor predeterminado">
             <field name="arca_emisor_default_id" domain="[('id','in',arca_emisor_ids)]"/>

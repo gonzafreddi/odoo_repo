@@ -96,7 +96,12 @@
     <field name="state">code</field>
     <field name="code">action = env['arca.emisor'].action_sincronizar_arca()</field>
   </record>
-  <menuitem id="menu_arca_resumen" name="Facturado por emisor" parent="menu_arca_root" action="action_arca_resumen" sequence="1" groups="arca_facturacion.group_arca_user"/>
+  <record id="action_arca_panel" model="ir.actions.client">
+    <field name="name">Facturado por emisor</field>
+    <field name="tag">arca_facturacion.panel</field>
+    <field name="path">facturado</field>
+  </record>
+  <menuitem id="menu_arca_resumen" name="Facturado por emisor" parent="menu_arca_root" action="action_arca_panel" sequence="1" groups="arca_facturacion.group_arca_user"/>
   <menuitem id="menu_arca_sincronizar" name="Traer comprobantes de ARCA" parent="menu_arca_root" action="action_arca_sincronizar" sequence="15" groups="arca_facturacion.group_arca_manager"/>
-  <menuitem id="menu_sale_arca_resumen" name="Facturado por emisor" parent="sale.menu_sale_report" action="action_arca_resumen" sequence="5"/>
+  <menuitem id="menu_sale_arca_resumen" name="Facturado por emisor" parent="sale.menu_sale_report" action="action_arca_panel" sequence="5"/>
 </odoo>
