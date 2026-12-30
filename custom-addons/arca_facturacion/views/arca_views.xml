@@ -23,6 +23,7 @@
         <header>
           <button name="action_probar_conexion" type="object" string="Probar conexión" class="btn-primary"/>
           <button name="action_consultar_ultimo" type="object" string="Consultar último número"/>
+          <button name="action_sincronizar_arca" type="object" string="Traer comprobantes de ARCA" invisible="ambiente == 'simulado'"/>
           <field name="active" widget="boolean_toggle"/>
         </header>
         <sheet>
@@ -46,21 +47,52 @@
           <notebook>
             <page string="Datos fiscales">
               <group>
+                <field name="arca_sync_fecha" invisible="not arca_sync_fecha"/>
                 <field name="ingresos_brutos"/>
                 <field name="inicio_actividades"/>
                 <field name="domicilio_comercial"/>
               </group>
             </page>
-            <page string="Certificados">
-              <group>
-                <field name="certificado" filename="certificado_filename"/>
-                <field name="certificado_filename"/>
-                <field name="clave_privada" filename="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/>
-                <field name="clave_privada_filename" groups="arca_facturacion.group_arca_manager"/>
-                <field name="token" groups="arca_facturacion.group_arca_manager"/>
-                <field name="sign" groups="arca_facturacion.group_arca_manager"/>
-                <field name="token_expira" groups="arca_facturacion.group_arca_manager"/>
-              </group>
+            <page string="Certificados" groups="arca_facturacion.group_arca_manager">
+              <div class="alert alert-secondary" role="status" invisible="ambiente != 'simulado'">
+                El ambiente simulado no usa certificado. Para conectarse con ARCA elija Homologación (pruebas) o Producción (facturas reales).
+              </div>
+              <div invisible="ambiente == 'simulado'">
+                <group>
+                  <field name="certificado_paso" widget="badge" decoration-success="certificado_paso == 'listo'" decoration-warning="certificado_paso != 'listo'"/>
+                  <field name="certificado_vence" invisible="not certificado_vence"/>
+                </group>
+                <separator string="1. Generar el pedido"/>
+                <p class="text-muted">La clave privada se crea y queda guardada en Odoo; no hace falta instalar ni ejecutar nada.</p>
+                <button name="action_generar_csr" type="object" string="Generar pedido" class="btn-primary" invisible="csr_texto"/>
+                <button name="action_descargar_csr" type="object" string="Descargar pedido (.csr)" class="btn-secondary" invisible="not csr_texto"/>
+                <button name="action_nueva_clave" type="object" string="Empezar de nuevo" class="btn-link" invisible="certificado_paso == 'pedido'" confirm="Se borrarán la clave y el certificado de este emisor y habrá que crear otro certificado en ARCA. ¿Continuar?"/>
+                <p class="text-muted mt-2 mb-1" invisible="not csr_texto">Haga clic sobre el texto para seleccionarlo completo y cópielo con Ctrl+C.</p>
+                <field name="csr_texto" readonly="1" class="font-monospace small user-select-all" invisible="not csr_texto"/>
+                <separator string="2. Crear el certificado en la web de ARCA"/>
+                <ul invisible="ambiente != 'homologacion'">
+                  <li>Con clave fiscal, entre a <b>WSASS - Autogestión Certificados Homologación</b> (se adhiere desde Administrador de Relaciones).</li>
+                  <li>Cree un certificado pegando el pedido de arriba y copie el resultado.</li>
+                  <li>Cree la autorización de ese certificado al servicio <b>wsfe</b>.</li>
+                </ul>
+                <ul invisible="ambiente != 'produccion'">
+                  <li>En <b>Administración de Certificados Digitales</b>, agregue un alias, suba el pedido descargado y descargue el certificado.</li>
+                  <li>En <b>Administrador de Relaciones</b>, cree una relación con el web service <b>Facturación Electrónica</b> y ese alias como representante.</li>
+                  <li>Cree un <b>punto de venta</b> de tipo Web Services y use ese número en este emisor.</li>
+                </ul>
+                <separator string="3. Cargar el certificado"/>
+                <p class="text-muted">Pegue el texto o suba el archivo .crt, guarde y presione <b>Probar conexión</b>.</p>
+                <group>
+                  <field name="certificado_texto" placeholder="-----BEGIN CERTIFICATE-----"/>
+                  <field name="certificado" filename="certificado_filename" string="O subir archivo .crt"/>
+                  <field name="certificado_filename" invisible="1"/>
+                </group>
+                <group string="Avanzado" groups="base.group_no_one">
+                  <field name="clave_privada" filename="clave_privada_filename"/>
+                  <field name="clave_privada_filename" invisible="1"/>
+                  <field name="token_expira"/>
+                </group>
+              </div>
             </page>
           </notebook>
         </sheet>
@@ -94,6 +126,7 @@
         <field name="fecha"/>
         <filter name="pos" string="POS" domain="[('origen','=','pos')]"/>
         <filter name="web" string="Web" domain="[('origen','=','web')]"/>
+        <filter name="fuera" string="Emitido fuera de Odoo" domain="[('origen','=','arca')]"/>
         <filter name="borrador" string="Borrador" domain="[('state','=','borrador')]"/>
         <filter name="en_cola" string="Pendiente ARCA" domain="[('state','=','en_cola')]"/>
         <filter name="autorizado" string="Autorizado" domain="[('state','=','autorizado')]"/>

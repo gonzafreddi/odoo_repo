@@ -51,7 +51,7 @@ class FakeArca:
             return (SOAP % (
                 "<FECompConsultarResponse><FECompConsultarResult><ResultGet>"
                 "<CbteDesde>%s</CbteDesde><ImpTotal>%.2f</ImpTotal><DocNro>%s</DocNro>"
-                "<CodAut>%s</CodAut><FchVto>20270110</FchVto><Resultado>A</Resultado>"
+                "<CodAutorizacion>%s</CodAutorizacion><FchVto>20270110</FchVto><Resultado>A</Resultado>"
                 "</ResultGet></FECompConsultarResult></FECompConsultarResponse>"
                 % (numero, data["total"], data["doc"], data["cae"])
             )).encode()

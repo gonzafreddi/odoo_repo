@@ -268,10 +268,24 @@ class PosOrder(models.Model):
                 comp and comp.state == "error" and comp.error_transporte
             ):
                 comp._autorizar(wait=5)
-                comp.invalidate_recordset()
-                order.invalidate_recordset()
+                self.env.invalidate_all()
+                result.append(order._arca_receipt_data_fresh())
+                continue
             result.append(order._arca_receipt_data())
         return result
+
+    def _arca_receipt_data_fresh(self):
+        """Receipt data read from a new cursor.
+
+        ``_autorizar`` commits the CAE in its own transaction, which this one
+        cannot see (REPEATABLE READ): reading here would print "pendiente".
+        """
+        self.ensure_one()
+        with self.env.registry.cursor() as cr:
+            order = self.with_env(self.env(cr=cr))
+            if order.exists():
+                return order._arca_receipt_data()
+        return self._arca_receipt_data()
 
     def arca_receipt_data(self):
         """Receipt data for reprints, without trying to authorize."""

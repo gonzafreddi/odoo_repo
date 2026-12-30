@@ -21,6 +21,7 @@ _logger = logging.getLogger(__name__)
 ARCA_LOCK_NAMESPACE = 20260301
 # ARCA codes worth retrying automatically (10016: número/fecha no correlativo).
 RETRYABLE_CODES = {"10016"}
+NOTAS_CREDITO = ("3", "8", "13")
 COMPROBANTES_C = ("11", "12", "13")
 LETRAS = {"1": "A", "2": "A", "3": "A", "6": "B", "7": "B", "8": "B", "11": "C", "12": "C", "13": "C"}
 
@@ -38,7 +39,11 @@ class ArcaComprobante(models.Model):
         related="emisor_id.company_id", store=True, readonly=True
     )
     origen = fields.Selection(
-        [("pos", "Punto de venta"), ("web", "Venta web / pedido")],
+        [
+            ("pos", "Punto de venta"),
+            ("web", "Venta web / pedido"),
+            ("arca", "Emitido fuera de Odoo"),
+        ],
         required=True,
         default="pos",
     )
@@ -70,6 +75,26 @@ class ArcaComprobante(models.Model):
     importe_iva = fields.Monetary(currency_field="currency_id")
     importe_no_gravado = fields.Monetary(currency_field="currency_id")
     importe_exento = fields.Monetary(currency_field="currency_id")
+    # Credit notes subtract: these are the amounts to add up in reports.
+    importe_firmado = fields.Monetary(
+        "Facturado",
+        compute="_compute_firmado",
+        store=True,
+        currency_field="currency_id",
+    )
+    neto_firmado = fields.Monetary(
+        "Neto facturado",
+        compute="_compute_firmado",
+        store=True,
+        currency_field="currency_id",
+    )
+    iva_firmado = fields.Monetary(
+        "IVA facturado",
+        compute="_compute_firmado",
+        store=True,
+        currency_field="currency_id",
+    )
+    ambiente = fields.Selection(related="emisor_id.ambiente")
     iva_line_ids = fields.One2many("arca.comprobante.iva", "comprobante_id")
     comprobante_asociado_id = fields.Many2one("arca.comprobante", ondelete="restrict")
     cae = fields.Char()
@@ -104,16 +129,27 @@ class ArcaComprobante(models.Model):
             "CREATE UNIQUE INDEX IF NOT EXISTS arca_comprobante_numero_unique ON arca_comprobante (emisor_id, tipo_comprobante, punto_venta, numero) WHERE numero > 0"
         )
 
+    @api.depends("tipo_comprobante", "importe_total", "importe_neto", "importe_iva")
+    def _compute_firmado(self):
+        for rec in self:
+            sign = -1 if rec.tipo_comprobante in NOTAS_CREDITO else 1
+            rec.importe_firmado = sign * rec.importe_total
+            rec.neto_firmado = sign * rec.importe_neto
+            rec.iva_firmado = sign * rec.importe_iva
+
     @api.depends("tipo_comprobante", "punto_venta", "numero")
     def _compute_name(self):
         for r in self:
             r.name = "%s %05d-%08d" % (
                 {
                     "1": "FA",
+                    "2": "NDA",
                     "3": "NCA",
                     "6": "FB",
+                    "7": "NDB",
                     "8": "NCB",
                     "11": "FC",
+                    "12": "NDC",
                     "13": "NCC",
                 }.get(r.tipo_comprobante, "FC"),
                 r.punto_venta,
@@ -454,7 +490,11 @@ class ArcaComprobante(models.Model):
 
     def _arca_lock_key(self):
         self.ensure_one()
-        return self.emisor_id.id * 100 + int(self.tipo_comprobante)
+        return self._arca_lock_key_for(self.emisor_id.id, self.tipo_comprobante)
+
+    @staticmethod
+    def _arca_lock_key_for(emisor_id, tipo):
+        return emisor_id * 100 + int(tipo)
 
     @staticmethod
     def _arca_acquire_lock(cr, key, wait):
@@ -711,7 +751,7 @@ class ArcaComprobante(models.Model):
             ) or tree.xpath('//*[local-name()="%s"]/text()' % tag)
             return values[0].strip() if values else ""
 
-        cae = get("CodAut")
+        cae = get("CodAutorizacion")
         importe = float(get("ImpTotal") or 0)
         doc_nro = digits(get("DocNro")) or "0"
         doc_local = digits(self.doc_nro) or "0"

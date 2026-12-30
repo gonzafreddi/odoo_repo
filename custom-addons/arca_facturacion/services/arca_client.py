@@ -69,6 +69,13 @@ class ArcaClient:
             response = session.post(
                 url, data=payload, headers=headers, timeout=self.timeout
             )
+            if (
+                url == self.wsaa_url
+                and response.status_code == 500
+                and b"faultstring" in response.content
+            ):
+                # WSAA explains rejections in a SOAP fault sent as HTTP 500.
+                return response.content
             response.raise_for_status()
             return response.content
         except ArcaTransportError:

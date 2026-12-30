@@ -1,0 +1,102 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<odoo>
+  <record id="view_arca_resumen_search" model="ir.ui.view">
+    <field name="name">arca.comprobante.resumen.search</field>
+    <field name="model">arca.comprobante</field>
+    <field name="priority">50</field>
+    <field name="arch" type="xml">
+      <search>
+        <field name="emisor_id"/>
+        <field name="partner_id"/>
+        <filter name="fecha" string="Período" date="fecha" default_period="month"/>
+        <separator/>
+        <filter name="produccion" string="Solo con validez fiscal" domain="[('emisor_id.ambiente','=','produccion')]"/>
+        <separator/>
+        <filter name="pos" string="POS" domain="[('origen','=','pos')]"/>
+        <filter name="web" string="Web" domain="[('origen','=','web')]"/>
+        <filter name="fuera" string="Emitido fuera de Odoo" domain="[('origen','=','arca')]"/>
+        <group>
+          <filter name="group_emisor" string="Emisor" context="{'group_by':'emisor_id'}"/>
+          <filter name="group_origen" string="Origen" context="{'group_by':'origen'}"/>
+          <filter name="group_tipo" string="Tipo" context="{'group_by':'tipo_comprobante'}"/>
+          <filter name="group_mes" string="Mes" context="{'group_by':'fecha:month'}"/>
+        </group>
+      </search>
+    </field>
+  </record>
+  <record id="view_arca_resumen_pivot" model="ir.ui.view">
+    <field name="name">arca.comprobante.resumen.pivot</field>
+    <field name="model">arca.comprobante</field>
+    <field name="arch" type="xml">
+      <pivot string="Facturado por emisor" sample="0">
+        <field name="emisor_id" type="row"/>
+        <field name="origen" type="col"/>
+        <field name="importe_firmado" type="measure"/>
+        <field name="importe_total" invisible="1"/>
+        <field name="importe_neto" invisible="1"/>
+        <field name="importe_iva" invisible="1"/>
+        <field name="importe_no_gravado" invisible="1"/>
+        <field name="importe_exento" invisible="1"/>
+        <field name="numero" invisible="1"/>
+        <field name="numero_intentado" invisible="1"/>
+        <field name="punto_venta" invisible="1"/>
+        <field name="intentos" invisible="1"/>
+      </pivot>
+    </field>
+  </record>
+  <record id="view_arca_resumen_graph" model="ir.ui.view">
+    <field name="name">arca.comprobante.resumen.graph</field>
+    <field name="model">arca.comprobante</field>
+    <field name="arch" type="xml">
+      <graph string="Facturado por emisor" type="bar">
+        <field name="fecha" interval="month"/>
+        <field name="emisor_id"/>
+        <field name="importe_firmado" type="measure"/>
+      </graph>
+    </field>
+  </record>
+  <record id="view_arca_resumen_list" model="ir.ui.view">
+    <field name="name">arca.comprobante.resumen.list</field>
+    <field name="model">arca.comprobante</field>
+    <field name="priority">50</field>
+    <field name="arch" type="xml">
+      <list create="0">
+        <field name="fecha"/>
+        <field name="name"/>
+        <field name="emisor_id"/>
+        <field name="origen"/>
+        <field name="tipo_comprobante"/>
+        <field name="partner_id" optional="show"/>
+        <field name="currency_id" column_invisible="1"/>
+        <field name="neto_firmado" sum="Neto" optional="hide"/>
+        <field name="iva_firmado" sum="IVA" optional="hide"/>
+        <field name="importe_firmado" sum="Facturado"/>
+        <field name="cae" optional="hide"/>
+      </list>
+    </field>
+  </record>
+  <record id="action_arca_resumen" model="ir.actions.act_window">
+    <field name="name">Facturado por emisor</field>
+    <field name="res_model">arca.comprobante</field>
+    <field name="view_mode">pivot,graph,list,form</field>
+    <field name="domain">[('state','=','autorizado')]</field>
+    <field name="context">{'search_default_fecha': 1}</field>
+    <field name="search_view_id" ref="view_arca_resumen_search"/>
+    <field name="view_ids" eval="[(5, 0, 0),
+      (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_arca_resumen_pivot')}),
+      (0, 0, {'view_mode': 'graph', 'view_id': ref('view_arca_resumen_graph')}),
+      (0, 0, {'view_mode': 'list', 'view_id': ref('view_arca_resumen_list')}),
+      (0, 0, {'view_mode': 'form', 'view_id': ref('view_arca_comprobante_form')})]"/>
+    <field name="help" type="html"><p class="o_view_nocontent_smiling_face">No hay comprobantes autorizados en este período</p></field>
+  </record>
+  <record id="action_arca_sincronizar" model="ir.actions.server">
+    <field name="name">Traer comprobantes de ARCA</field>
+    <field name="model_id" ref="model_arca_emisor"/>
+    <field name="group_ids" eval="[(4, ref('arca_facturacion.group_arca_manager'))]"/>
+    <field name="state">code</field>
+    <field name="code">action = env['arca.emisor'].action_sincronizar_arca()</field>
+  </record>
+  <menuitem id="menu_arca_resumen" name="Facturado por emisor" parent="menu_arca_root" action="action_arca_resumen" sequence="1" groups="arca_facturacion.group_arca_user"/>
+  <menuitem id="menu_arca_sincronizar" name="Traer comprobantes de ARCA" parent="menu_arca_root" action="action_arca_sincronizar" sequence="15" groups="arca_facturacion.group_arca_manager"/>
+  <menuitem id="menu_sale_arca_resumen" name="Facturado por emisor" parent="sale.menu_sale_report" action="action_arca_resumen" sequence="5"/>
+</odoo>

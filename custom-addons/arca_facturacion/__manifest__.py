@@ -1,6 +1,6 @@
 {
     "name": "ARCA – Facturación Electrónica",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.1.0",
     "category": "Accounting/Localizations",
     "license": "LGPL-3",
     "author": "Community",
@@ -12,6 +12,7 @@
         "security/rules.xml",
         "data/cron.xml",
         "views/arca_views.xml",
+        "views/resumen_views.xml",
         "views/order_views.xml",
         "views/settings_views.xml",
         "report/comprobante_report.xml",
