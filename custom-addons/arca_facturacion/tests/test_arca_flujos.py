@@ -320,6 +320,9 @@ class TestArcaPos(TestPoSCommon):
             active_model="pos.order", active_ids=(orders | invoiced | big).ids
         ).create({"emisor_id": self.emisor2.id})
         self.assertEqual(len(pos_wizard.pos_order_ids), 4)
+        # The preview is computed when the form opens; 1 order is already invoiced.
+        self.assertIn("4 ventas POS y 0 ventas web", pos_wizard.preview)
+        self.assertIn("Se omitirán 1 ya facturadas", pos_wizard.preview)
         action = pos_wizard.action_facturar()
         lote = self.env["arca.comprobante"].search(action["domain"])
         self.assertEqual(len(lote), 3)  # 2 normal + 1 error, invoiced one skipped
@@ -330,6 +333,8 @@ class TestArcaPos(TestPoSCommon):
         web_wizard = Wizard.with_context(
             active_model="sale.order", active_ids=sale.ids
         ).create({"emisor_id": self.emisor2.id})
+        self.assertIn("0 ventas POS y 1 ventas web", web_wizard.preview)
+        self.assertIn("Se omitirán 0 ya facturadas", web_wizard.preview)
         web_lote = self.env["arca.comprobante"].search(web_wizard.action_facturar()["domain"])
         self.assertEqual(web_lote.origen, "web")
         self.assertEqual(sale.arca_estado, "pendiente")

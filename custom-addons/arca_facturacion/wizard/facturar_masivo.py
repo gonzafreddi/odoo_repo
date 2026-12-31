@@ -39,29 +39,21 @@ class ArcaFacturarMasivo(models.TransientModel):
     @api.depends("pos_order_ids", "sale_order_ids", "emisor_id")
     def _compute_preview(self):
         for w in self:
-            mixed = (
-                (
-                    w.pos_order_ids.filtered(
-                        lambda o: o.company_id != w.emisor_id.company_id
+            # POS and web orders are different models: they can't be joined with
+            # "|", so each one is counted separately.
+            mixed = existing = 0
+            for orders in (w.pos_order_ids, w.sale_order_ids):
+                mixed += len(
+                    orders.filtered(lambda o: o.company_id != w.emisor_id.company_id)
+                )
+                existing += len(
+                    orders.filtered(
+                        lambda o: any(
+                            c.state in ("autorizado", "en_cola", "borrador")
+                            for c in o.arca_comprobante_ids
+                        )
                     )
-                    | w.sale_order_ids.filtered(
-                        lambda o: o.company_id != w.emisor_id.company_id
-                    )
                 )
-                if w.emisor_id
-                else (w.pos_order_ids | w.sale_order_ids)
-            )
-            existing = w.pos_order_ids.filtered(
-                lambda o: any(
-                    c.state in ("autorizado", "en_cola", "borrador")
-                    for c in o.arca_comprobante_ids
-                )
-            ) | w.sale_order_ids.filtered(
-                lambda o: any(
-                    c.state in ("autorizado", "en_cola", "borrador")
-                    for c in o.arca_comprobante_ids
-                )
-            )
             credit_notes = w.pos_order_ids.filtered(
                 lambda order: order.refunded_order_id
                 and order.refunded_order_id.arca_comprobante_id
@@ -72,8 +64,8 @@ class ArcaFacturarMasivo(models.TransientModel):
                 web=len(w.sale_order_ids),
                 total=sum(w.pos_order_ids.mapped("amount_total"))
                 + sum(w.sale_order_ids.mapped("amount_total")),
-                existing=len(existing),
-                mixed=len(mixed),
+                existing=existing,
+                mixed=mixed,
                 credits=len(credit_notes),
             )
 
